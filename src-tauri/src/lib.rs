@@ -572,6 +572,7 @@ pub fn run() {
         .manage(Arc::new(AppState::default()))
         .setup(|app| {
             app.manage(store::Store::new(app.handle()));
+            store::watch_settings(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

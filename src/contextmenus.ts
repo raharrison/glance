@@ -4,15 +4,15 @@ import { cursorPos, isShown, view } from "./editor";
 import { activate, closeTab, closeTabs, keepOpen, openFile } from "./tabs";
 import { revealInTree, tree } from "./sidebar";
 import { searchFor, searchInFolder } from "./search";
-import { openInEditor } from "./editors";
+import { editorName, openInEditor, openTerminal, revealInExplorer } from "./editors";
 import { showMenu, type MenuItem } from "./menu";
 import { setting } from "./settings";
-import { getCommand, runCommand, shortcut } from "./commands";
-import { editorName, openTerminal, revealInExplorer } from "./actions";
+import { available, getCommand, runCommand, shortcut } from "./commands";
 import { basename, copyText, dirname, winPath } from "./util";
 
-/** A menu item that runs command `id` as it is, with its title and key. */
-const cmd = (id: string, label = getCommand(id).title): Exclude<MenuItem, "sep"> => ({ label, shortcut: shortcut(id), action: () => runCommand(id) });
+/** A menu item that runs command `id` as it is, with its title (or `label`) and key; disabled when it can't run. */
+const cmd = (id: string, label = getCommand(id).title): Exclude<MenuItem, "sep"> =>
+  ({ label, shortcut: shortcut(id), disabled: !available(getCommand(id)), action: () => runCommand(id) });
 
 export function treeMenu(path: string, isDir: boolean, x: number, y: number) {
   const dir = isDir ? path : dirname(path);
@@ -43,7 +43,7 @@ const previewToggle = (): MenuItem => ({ ...cmd("tabs.togglePreview", "Preview T
 export function tabBarMenu(x: number, y: number) {
   showMenu(x, y, [
     cmd("tabs.reopenClosed"),
-    { label: "Close All", disabled: !app.tabs.length, action: () => closeTabs(app.tabs) },
+    cmd("tabs.closeAll", "Close All"),
     "sep",
     previewToggle(),
   ]);

@@ -1,6 +1,4 @@
 // Every command of the app, with its keys. Menus and the palette look them up by id (commands.ts).
-import { invoke } from "@tauri-apps/api/core";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openSearchPanel, gotoLine } from "@codemirror/search";
 import { command } from "./commands";
 import { app, relPath } from "./state";
@@ -10,22 +8,18 @@ import { setMdMode, toggleWrap } from "./views";
 import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
 import { focusSearch, nextResult } from "./search";
 import { openPalette } from "./palette";
-import { openInEditor, preferredEditor } from "./editors";
+import { openInEditor, openTerminal, revealInExplorer } from "./editors";
 import { pickFolder } from "./project";
 import { navigate, reopenClosed } from "./session";
 import { setSetting, setting, THEMES } from "./settings";
 import { showMenu } from "./menu";
 import { zoom } from "./zoom";
 import { openSettings, openSettingsFile } from "./settingsview";
-import { basename, copyText, toast, winPath } from "./util";
+import { basename, copyText, winPath } from "./util";
 
 const hasTab = () => !!app.active;
 const hasRoot = () => !!app.root;
 const editorShown = () => isShown(app.active);
-
-export const editorName = () => preferredEditor()?.name ?? "Editor";
-export const revealInExplorer = (path: string) => revealItemInDir(winPath(path)).catch((e) => toast(String(e)));
-export const openTerminal = (dir: string) => invoke("open_terminal", { dir }).catch((e) => toast(String(e)));
 
 // ------------------------------------------------------------------ files and folders
 
@@ -145,5 +139,5 @@ command({
   run: () => openSettingsFile(),
 });
 
-// no accidental reloads of the webview
-command({ id: "app.noReload", title: "Reload", keys: ["F5", "Shift+F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R"], palette: false, run: () => {} });
+// swallows the webview's own reload keys, so a stray F5 doesn't reset the app
+command({ id: "app.blockReload", title: "Block Reload", keys: ["F5", "Shift+F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R"], palette: false, run: () => {} });

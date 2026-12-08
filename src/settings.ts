@@ -1,7 +1,9 @@
 // User preferences: the schema (type, default, description of every setting) and typed access.
 // Stored in settings.json as a flat object of the settings that differ from their default,
 // e.g. { "tabs.preview": false }. Unknown keys are kept as they are.
-import { raw, saveSoon } from "./store";
+import { listen } from "@tauri-apps/api/event";
+import { holdSaves, raw, replaceRaw, saveSoon } from "./store";
+import { toast } from "./util";
 
 type Meta = { section: string; title: string; description: string };
 
@@ -38,17 +40,22 @@ export const THEMES = [
   { value: "midnight", label: "Midnight", dark: true },
 ] as const;
 
+// Listed in this order in the settings panel, grouped by section
 export const schema = {
   "ui.theme": choice(THEMES, "one-dark", {
-    section: "Window",
+    section: "Appearance",
     title: "Colour theme",
     description: "Colours of the whole window, editor and markdown preview included.",
   }),
-  "tabs.preview": bool(true, {
-    section: "Tabs",
-    title: "Preview tabs",
-    description: "Opening a file with a single click shows it in a preview tab (italic) that the next file replaces. "
-      + "Double-click a file or tab to keep it. Turn off to always open a regular tab.",
+  "ui.fontFamily": str("", {
+    section: "Appearance",
+    title: "UI font family",
+    description: "Font of everything outside the editor. Empty: Segoe UI. Use Zoom to make the whole window bigger or smaller.",
+  }),
+  "window.zoom": num(1, 0.5, 2.5, 0.1, {
+    section: "Appearance",
+    title: "Zoom",
+    description: "Zoom factor of the whole window (Ctrl+= / Ctrl+- / Ctrl+0).",
   }),
   "editor.fontFamily": str("", {
     section: "Editor",
@@ -92,25 +99,21 @@ export const schema = {
     title: "Show whitespace",
     description: "Show spaces as dots and tabs as arrows.",
   }),
+  "tabs.preview": bool(true, {
+    section: "Tabs",
+    title: "Preview tabs",
+    description: "Opening a file with a single click shows it in a preview tab (italic) that the next file replaces. "
+      + "Double-click a file or tab to keep it. Turn off to always open a regular tab.",
+  }),
   "markdown.defaultView": choice([{ value: "preview", label: "Preview" }, { value: "source", label: "Source" }], "preview", {
     section: "Markdown",
     title: "Open markdown files in",
     description: "How markdown files open. Switching a file with Ctrl+Shift+V also changes this.",
   }),
-  "ui.fontFamily": str("", {
-    section: "Window",
-    title: "UI font family",
-    description: "Font of everything outside the editor. Empty: Segoe UI. Use Zoom to make the whole window bigger or smaller.",
-  }),
   "external.editor": str("", {
     section: "Open in Editor",
     title: "Editor",
     description: "Editor used by Open in Editor (Ctrl+E). Empty: the first one found.",
-  }),
-  "window.zoom": num(1, 0.5, 2.5, 0.1, {
-    section: "Window",
-    title: "Zoom",
-    description: "Zoom factor of the whole window (Ctrl+= / Ctrl+- / Ctrl+0).",
   }),
 };
 
@@ -153,3 +156,45 @@ export function onSetting<K extends SettingKey>(k: K, fn: (v: SettingValue<K>) =
   if (!set) listeners.set(k, (set = new Set()));
   set.add(fn as (v: never) => void);
 }
+
+// ------------------------------------------------------------------ outside edits of settings.json
+
+/** What a setting accepts, e.g. "a whole number from 8 to 32". */
+export function expected(def: Def<unknown>) {
+  switch (def.kind) {
+    case "boolean": return "true or false";
+    case "number": return `a ${def.step === 1 ? "whole " : ""}number from ${def.min} to ${def.max}`;
+    case "choice": return `one of ${def.choices.map((c) => JSON.stringify(c.value)).join(", ")}`;
+    case "string": return "text";
+  }
+}
+
+/** Why a value in settings.json is not used, for each key that has a problem. */
+function problems(obj: Record<string, unknown>): string[] {
+  const defs = schema as Record<string, Def<unknown>>;
+  return Object.entries(obj).flatMap(([k, v]) =>
+    !(k in defs) ? [`${k}: unknown setting`] : defs[k].valid(v) ? [] : [`${k}: expected ${expected(defs[k])}`]);
+}
+
+/** Take settings edited outside the app: tell the listeners of every setting whose value changed. */
+function applyExternal(obj: Record<string, unknown>) {
+  const before = new Map(settingKeys.map((k) => [k, setting(k)]));
+  replaceRaw("settings", obj);
+  for (const k of settingKeys) {
+    const v = setting(k);
+    if (v !== before.get(k)) for (const fn of listeners.get(k) ?? []) (fn as (v: unknown) => void)(v);
+  }
+  const bad = problems(obj);
+  toast(bad.length ? `settings.json reloaded; ignored:\n${bad.join("\n")}` : "settings.json reloaded", bad.length ? 8000 : 1800);
+}
+
+listen<{ value: Record<string, unknown> | null; error: string | null }>("settings-changed", ({ payload }) => {
+  if (payload.value) {
+    holdSaves("settings", null);
+    applyExternal(payload.value);
+  } else {
+    // keep the current settings, and don't overwrite the file while it is being fixed
+    holdSaves("settings", "settings.json has errors");
+    toast(`${payload.error ?? "settings.json is invalid"}\nKeeping the current settings until it is fixed.`, 8000);
+  }
+});

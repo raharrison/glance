@@ -2,7 +2,7 @@
 // with a filter box, reset to default and a button to open settings.json in an editor.
 import { invoke } from "@tauri-apps/api/core";
 import {
-  isDefault, onSetting, resetSetting, setSetting, setting, settingDef, settingKeys,
+  expected, isDefault, onSetting, resetSetting, setSetting, setting, settingDef, settingKeys,
   type SettingKey, type SettingValue,
 } from "./settings";
 import { editors, openInEditor } from "./editors";
@@ -15,8 +15,6 @@ type Row = { key: SettingKey; row: HTMLElement; text: string; update: () => void
 let overlay: HTMLElement | null = null;
 let filter: HTMLInputElement;
 let rows: Row[] = [];
-
-export const settingsOpen = () => !!overlay;
 
 /** Choices that depend on the machine rather than the schema. */
 function dynamicChoices(k: SettingKey): { value: string; label: string }[] | null {
@@ -66,7 +64,7 @@ function control(k: SettingKey): { node: HTMLElement; update: () => void } {
     const ok = def.valid(v) && input.value !== "";
     input.classList.toggle("invalid", !ok && def.kind === "number");
     if (ok) set(v);
-    else if (def.kind === "number") toast(`${def.title}: a number from ${(def as { min: number }).min} to ${(def as { max: number }).max}`);
+    else if (def.kind === "number") toast(`${def.title}: expected ${expected(def)}`);
   };
   input.onchange = commit;
   input.onkeydown = (e) => { if (e.key === "Enter") commit(); };

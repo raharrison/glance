@@ -6,21 +6,30 @@
 //! The frontend owns the shape of the data; this module only reads and writes files, safely:
 //! a write goes to a temp file that is then renamed over the old one, so a crash never leaves
 //! half a file behind.
+//!
+//! `settings.json` is also watched: when it is edited outside the app, the new contents are
+//! sent to the frontend (`settings-changed`), or an error while it is not valid JSON.
 
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tauri::{AppHandle, Manager, State};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct Store {
     config_dir: PathBuf,
     data_dir: PathBuf,
     /// Serialises writes (they share temp file names)
     write: Mutex<()>,
+    /// settings.json as the app last read or wrote it: a change to anything else came from outside
+    settings_text: Mutex<Option<String>>,
+    watcher: Mutex<Option<RecommendedWatcher>>,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -43,15 +52,19 @@ impl Store {
         // keeps test and development runs away from the real settings
         if let Some(dir) = std::env::var_os("CODEVIEW_DATA_DIR") {
             let dir = PathBuf::from(dir);
-            return Store { config_dir: dir.clone(), data_dir: dir, write: Mutex::new(()) };
+            return Store::with_dirs(dir.clone(), dir);
         }
         let p = app.path();
         let fallback = std::env::temp_dir().join("codeview");
-        Store {
-            config_dir: p.app_config_dir().unwrap_or_else(|_| fallback.clone()),
-            data_dir: p.app_local_data_dir().unwrap_or(fallback),
-            write: Mutex::new(()),
-        }
+        Store::with_dirs(p.app_config_dir().unwrap_or_else(|_| fallback.clone()), p.app_local_data_dir().unwrap_or(fallback))
+    }
+
+    fn with_dirs(config_dir: PathBuf, data_dir: PathBuf) -> Self {
+        Store { config_dir, data_dir, write: Mutex::new(()), settings_text: Mutex::new(None), watcher: Mutex::new(None) }
+    }
+
+    fn note_settings_text(&self, text: Option<String>) {
+        *self.settings_text.lock().unwrap_or_else(|e| e.into_inner()) = text;
     }
 
     fn file(&self, f: StoreFile) -> PathBuf {
@@ -76,7 +89,8 @@ impl Store {
         self.data_dir.join("sessions").join(format!("{name}-{:016x}.json", fnv1a(key.as_bytes())))
     }
 
-    fn write_json(&self, path: &Path, v: &Value) -> Result<(), String> {
+    /// Writes `v` and returns the text written.
+    fn write_json(&self, path: &Path, v: &Value) -> Result<String, String> {
         let _g = self.write.lock().unwrap_or_else(|e| e.into_inner());
         let err = |e: std::io::Error| format!("Could not save {}: {e}", path.display());
         if let Some(dir) = path.parent() {
@@ -88,7 +102,8 @@ impl Store {
         f.write_all(text.as_bytes()).map_err(err)?;
         f.sync_all().map_err(err)?;
         drop(f);
-        fs::rename(&tmp, path).map_err(err)
+        fs::rename(&tmp, path).map_err(err)?;
+        Ok(text)
     }
 }
 
@@ -99,23 +114,23 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 
 /// Read a JSON object. A missing file is an empty object; a corrupt one is moved aside
 /// (so the next save doesn't destroy what the user may want to recover) and reported.
-fn read_object(path: &Path, warnings: &mut Vec<String>) -> Value {
+fn read_object(path: &Path, warnings: &mut Vec<String>) -> (Value, Option<String>) {
     let empty = Value::Object(Map::new());
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
-        Err(e) if e.kind() == ErrorKind::NotFound => return empty,
+        Err(e) if e.kind() == ErrorKind::NotFound => return (empty, None),
         Err(e) => {
             warnings.push(format!("Could not read {}: {e}", path.display()));
-            return empty;
+            return (empty, None);
         }
     };
     match serde_json::from_str::<Value>(&text) {
-        Ok(v @ Value::Object(_)) => v,
+        Ok(v @ Value::Object(_)) => (v, Some(text)),
         _ => {
             let bad = path.with_extension("json.bad");
             let _ = fs::rename(path, &bad);
             warnings.push(format!("{} was not valid JSON; it was moved to {}", path.display(), bad.display()));
-            empty
+            (empty, None)
         }
     }
 }
@@ -123,8 +138,9 @@ fn read_object(path: &Path, warnings: &mut Vec<String>) -> Value {
 #[tauri::command]
 pub fn store_load(store: State<'_, Store>) -> Loaded {
     let mut warnings = Vec::new();
-    let settings = read_object(&store.file(StoreFile::Settings), &mut warnings);
-    let state = read_object(&store.file(StoreFile::State), &mut warnings);
+    let (settings, text) = read_object(&store.file(StoreFile::Settings), &mut warnings);
+    store.note_settings_text(text);
+    let (state, _) = read_object(&store.file(StoreFile::State), &mut warnings);
     Loaded { settings, state, warnings }
 }
 
@@ -133,14 +149,21 @@ pub fn store_load(store: State<'_, Store>) -> Loaded {
 pub async fn store_file_path(store: State<'_, Store>, file: StoreFile) -> Result<String, String> {
     let path = store.file(file);
     if !path.exists() {
-        store.write_json(&path, &Value::Object(Map::new()))?;
+        let text = store.write_json(&path, &Value::Object(Map::new()))?;
+        if matches!(file, StoreFile::Settings) {
+            store.note_settings_text(Some(text));
+        }
     }
     Ok(path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
 pub async fn store_save(store: State<'_, Store>, file: StoreFile, value: Value) -> Result<(), String> {
-    store.write_json(&store.file(file), &value)
+    let text = store.write_json(&store.file(file), &value)?;
+    if matches!(file, StoreFile::Settings) {
+        store.note_settings_text(Some(text));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -150,7 +173,7 @@ pub async fn session_load(store: State<'_, Store>, root: String) -> Result<Optio
     if !path.exists() {
         return Ok(None);
     }
-    let v = read_object(&path, &mut warnings);
+    let (v, _) = read_object(&path, &mut warnings);
     match warnings.pop() {
         Some(w) => Err(w),
         None => Ok(Some(v)),
@@ -159,7 +182,7 @@ pub async fn session_load(store: State<'_, Store>, root: String) -> Result<Optio
 
 #[tauri::command]
 pub async fn session_save(store: State<'_, Store>, root: String, value: Value) -> Result<(), String> {
-    store.write_json(&store.session_file(&root), &value)
+    store.write_json(&store.session_file(&root), &value).map(|_| ())
 }
 
 #[tauri::command]
@@ -174,4 +197,79 @@ pub async fn session_delete(store: State<'_, Store>, root: String) -> Result<(),
 #[tauri::command]
 pub fn close_window(window: tauri::Window) {
     let _ = window.destroy();
+}
+
+// ------------------------------------------------------------------ settings.json watcher
+
+#[derive(Serialize, Clone)]
+struct SettingsChanged {
+    /// The new settings (an empty object when the file was deleted)
+    value: Option<Value>,
+    /// Set instead of `value` while the file is not a valid JSON object
+    error: Option<String>,
+}
+
+/// The text of a file: `Some(None)` if it doesn't exist, `None` if it can't be read. Some editors
+/// keep the file locked for a moment while saving, so a failed read is retried a few times.
+fn read_settled(path: &Path) -> Option<Option<String>> {
+    for attempt in 0..5 {
+        match fs::read_to_string(path) {
+            Ok(t) => return Some(Some(t)),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Some(None),
+            Err(_) if attempt < 4 => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => {}
+        }
+    }
+    None
+}
+
+/// Watch the folder of settings.json and report edits made outside the app.
+pub fn watch_settings(app: &AppHandle) {
+    let store = app.state::<Store>();
+    let path = store.file(StoreFile::Settings);
+    let _ = fs::create_dir_all(&store.config_dir);
+    let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
+    let Ok(mut w) = notify::recommended_watcher(tx) else { return };
+    if w.watch(&store.config_dir, RecursiveMode::NonRecursive).is_err() {
+        return;
+    }
+    *store.watcher.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let name = path.file_name().map(|n| n.to_os_string());
+        let touches = |ev: &notify::Result<notify::Event>| {
+            ev.as_ref().is_ok_and(|e| e.paths.iter().any(|p| p.file_name().map(|n| n.to_os_string()) == name))
+        };
+        loop {
+            // wait for an event on settings.json, then let a burst of them (editors save in steps) settle
+            match rx.recv() {
+                Ok(ev) if touches(&ev) => {}
+                Ok(_) => continue,
+                Err(_) => return,
+            }
+            loop {
+                match rx.recv_timeout(Duration::from_millis(200)) {
+                    Ok(_) => continue,
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            let store = app.state::<Store>();
+            let Some(text) = read_settled(&path) else { continue };
+            {
+                let mut last = store.settings_text.lock().unwrap_or_else(|e| e.into_inner());
+                if *last == text {
+                    continue; // the app's own write, or no real change
+                }
+                *last = text.clone();
+            }
+            let msg = match text.as_deref().map(serde_json::from_str::<Value>) {
+                None => SettingsChanged { value: Some(Value::Object(Map::new())), error: None },
+                Some(Ok(v @ Value::Object(_))) => SettingsChanged { value: Some(v), error: None },
+                Some(Ok(_)) => SettingsChanged { value: None, error: Some("settings.json must contain a JSON object".into()) },
+                Some(Err(e)) => SettingsChanged { value: None, error: Some(format!("settings.json is not valid JSON: {e}")) },
+            };
+            let _ = app.emit("settings-changed", msg);
+        }
+    });
 }

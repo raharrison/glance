@@ -42,16 +42,20 @@ const editorTheme = Prec.highest(EditorView.theme({
 
 export let wrapOn = setting("editor.wordWrap");
 
-/** Extensions that follow settings. They live in each state (a compartment), brought up to date when shown. */
+/** Extensions that follow settings. They live in each state (a compartment), brought up to date when shown.
+ *  Built once per settings change: reusing the same instances keeps a tab switch from rebuilding plugins. */
 const prefsComp = new Compartment();
-const prefsExt = (): Extension => [
+const lineNumbersExt = lineNumbers();
+const whitespaceExt = highlightWhitespace();
+const buildPrefs = (): Extension => [
   EditorView.darkTheme.of(isDarkTheme()),
   wrapOn ? EditorView.lineWrapping : [],
   EditorState.tabSize.of(setting("editor.tabSize")),
-  setting("editor.lineNumbers") ? lineNumbers() : [],
+  setting("editor.lineNumbers") ? lineNumbersExt : [],
   setting("editor.indentGuides") ? indentGuides : [],
-  setting("editor.renderWhitespace") ? highlightWhitespace() : [],
+  setting("editor.renderWhitespace") ? whitespaceExt : [],
 ];
+let prefs = buildPrefs();
 const prefKeys: SettingKey[] = ["ui.theme", "editor.wordWrap", "editor.tabSize", "editor.lineNumbers", "editor.indentGuides", "editor.renderWhitespace"];
 
 let onSelection = () => {};
@@ -89,7 +93,7 @@ const common: Extension[] = [
 
 /** Extensions for a document; `big` turns off the costlier extras. */
 export function extensions(lang: Extension | null, big: boolean): Extension[] {
-  return [prefsComp.of(prefsExt()), common, big ? [] : highlightSelectionMatches(), lang ?? []];
+  return [prefsComp.of(prefs), common, big ? [] : highlightSelectionMatches(), lang ?? []];
 }
 
 export const view = new EditorView({ parent: $("#editor"), state: EditorState.create({ extensions: extensions(null, false) }) });
@@ -98,7 +102,9 @@ const blank = view.state;
 /** Put a tab's state into the view, bringing view-wide settings up to date. */
 export function showState(state: EditorState) {
   view.setState(state);
-  const effects: StateEffect<unknown>[] = [prefsComp.reconfigure(prefsExt())];
+  const effects: StateEffect<unknown>[] = [];
+  // states made or last shown before a settings change still have the old extensions
+  if (prefsComp.get(state) !== prefs) effects.push(prefsComp.reconfigure(prefs));
   // project-search highlights from an older search term
   const q = resultQueryOf(state);
   if (q && q !== app.resultQuery) effects.push(setResultQuery.of(app.resultQuery));
@@ -113,7 +119,12 @@ export function clearEditor() {
 export const setWrap = (on: boolean) => setSetting("editor.wordWrap", on);
 
 onSetting("editor.wordWrap", (on) => { wrapOn = on; });
-for (const k of prefKeys) onSetting(k, () => view.dispatch({ effects: prefsComp.reconfigure(prefsExt()) }));
+for (const k of prefKeys) {
+  onSetting(k, () => {
+    prefs = buildPrefs();
+    view.dispatch({ effects: prefsComp.reconfigure(prefs) });
+  });
+}
 
 // ------------------------------------------------------------------ fonts
 

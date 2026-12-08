@@ -12,7 +12,7 @@ import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./ed
 import { openRecentRoot, pickFolder } from "./project";
 import { recentRoots, removeRecentRoot } from "./session";
 import { onSetting, setSetting } from "./settings";
-import { shortcut } from "./commands";
+import { keyParts, shortcut } from "./commands";
 import { pathKey } from "./store";
 import { showMenu } from "./menu";
 import { fileIcon, iconImg, UI } from "./icons";
@@ -173,7 +173,7 @@ function renderWelcome() {
     const td = el("td");
     ids.forEach((id, i) => {
       if (i) td.append(el("span", "kbd-or", "/"));
-      for (const part of shortcut(id).split("+")) td.append(el("kbd", undefined, KEY_GLYPH[part] ?? part));
+      for (const part of keyParts(shortcut(id))) td.append(el("kbd", undefined, KEY_GLYPH[part] ?? part));
     });
     tr.append(el("td", undefined, d), td);
     table.append(tr);

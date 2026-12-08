@@ -1,16 +1,5 @@
 # codeview TODO
 
-## Next batch: settings and commands
-
-Builds on the settings schema and store from the last commit.
-
-- [x] Command registry: every action (menus, keybindings, context menus) registered once with id, title and shortcut
-- [x] Command palette (`Ctrl+Shift+P`, or `>` in `Ctrl+P`) listing every command with its shortcut, recently used first
-- [x] Settings panel built from the schema in `src/settings.ts` (sections, search box, reset to default, "Open settings.json")
-- [x] New settings: UI font, editor font, size, line height and tab size, indent guides, visible whitespace, line numbers (UI size: use zoom)
-- [x] Themes: light, plus a couple of alternative dark themes, as a `theme` setting (CSS variables + CodeMirror highlight style)
-- [ ] Reload settings.json when it is edited outside the app (watch the data dir, re-validate, report bad values)
-
 ## Tabs and windows
 
 - [ ] Drag to reorder tabs
@@ -60,6 +49,13 @@ Builds on the settings schema and store from the last commit.
 - [ ] Installer (MSI / NSIS via `tauri build` bundling) and auto-update
 
 ## Done
+
+- [x] Command registry: every action registered once (id, title, keys); keys, menus and the palette share it
+- [x] Command palette (`Ctrl+Shift+P` / `F1`, or `>` in `Ctrl+P`), recently used commands first
+- [x] Settings panel (`Ctrl+,`) built from the schema: sections, filter, reset, "Open settings.json"
+- [x] Editor settings: font family / size, line height, tab size, line numbers, indent guides, whitespace; UI font
+- [x] Colour themes: One Dark, One Light, Dimmed, Midnight
+- [x] settings.json reloads when edited outside the app; bad values are reported, an invalid file is never overwritten
 
 - [x] Settings and state in JSON files (settings.json, state.json, per-folder sessions) instead of localStorage, with a typed settings schema
 - [x] Setting to turn off preview tabs (`tabs.preview`, toggle in the tab / tab bar menu)

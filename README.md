@@ -27,7 +27,11 @@ Stored as JSON files (written by `src-tauri/src/store.rs`):
   scroll positions, expanded folders, recently opened files.
 
 Set `CODEVIEW_DATA_DIR` to keep all of them in another folder (for test runs).
-A file that is not valid JSON is moved aside to `*.json.bad` and reported.
+A file that is not valid JSON is moved aside to `*.json.bad` and reported (at startup).
+
+settings.json can be edited while the app runs (Ctrl+Shift+P, "Open Settings File"): changes apply when the
+file is saved, and values that are not valid are listed. While the file is not valid JSON the app keeps its
+current settings and does not write to it.
 
 ## Keys
 

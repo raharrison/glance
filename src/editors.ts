@@ -1,10 +1,11 @@
-// "Open in editor": installed editors and launching them at the cursor position.
+// External tools: installed editors (launched at the cursor position), File Explorer, terminal.
 import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { app } from "./state";
 import { cursorPos, isShown } from "./editor";
 import { renderCrumbs } from "./views";
 import { setSetting, setting } from "./settings";
-import { toast } from "./util";
+import { toast, winPath } from "./util";
 
 type EditorInfo = { id: string; name: string };
 
@@ -15,6 +16,13 @@ export function preferredEditor(): EditorInfo | undefined {
   const id = setting("external.editor");
   return editors.find((e) => e.id === id) ?? editors[0];
 }
+
+/** Name of the editor Open in Editor uses, for menu labels. */
+export const editorName = () => preferredEditor()?.name ?? "Editor";
+
+export const revealInExplorer = (path: string) => revealItemInDir(winPath(path)).catch((e) => toast(String(e)));
+
+export const openTerminal = (dir: string) => invoke("open_terminal", { dir }).catch((e) => toast(String(e)));
 
 export function setPreferredEditor(id: string) {
   setSetting("external.editor", id);

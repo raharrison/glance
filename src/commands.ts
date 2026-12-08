@@ -10,7 +10,8 @@ export type Command = {
   category?: string;
   /** Key combinations, written as "Ctrl+Shift+T", "Shift+Alt+C", "F4", "Ctrl++". The first one is shown. */
   keys?: string[];
-  /** Whether the command can run now. When false the palette leaves it out and its keys do nothing. */
+  /** Whether the command can run now. When false the palette leaves it out, menus disable it and its keys
+   *  do nothing (they are still swallowed, so the webview's own meaning of the key never kicks in). */
   when?: () => boolean;
   /** Return false when the command did not handle a key: it then goes on to the focused element. */
   run: () => unknown;
@@ -29,11 +30,18 @@ const KEY_NAMES: Record<string, string> = {
 
 const keyName = (k: string) => KEY_NAMES[k.toLowerCase()] ?? (k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1).toLowerCase());
 
-/** "shift+alt+c" -> "Shift+Alt+C": fixed modifier order, normalised key name. */
-function canonical(combo: string) {
+/** "Ctrl+Shift+T" -> ["Ctrl", "Shift", "T"]; "Ctrl++" -> ["Ctrl", "+"]. */
+export function keyParts(combo: string) {
   const plus = combo.endsWith("++");
   const parts = (plus ? combo.slice(0, -2) : combo).split("+").filter(Boolean);
-  const key = plus ? "+" : parts.pop()!;
+  if (plus) parts.push("+");
+  return parts;
+}
+
+/** "shift+alt+c" -> "Shift+Alt+C": fixed modifier order, normalised key name. */
+function canonical(combo: string) {
+  const parts = keyParts(combo);
+  const key = parts.pop()!;
   const mods = new Set(parts.map((p) => p.toLowerCase()));
   for (const m of mods) if (!MODS.some((n) => n.toLowerCase() === m)) throw new Error(`unknown modifier in "${combo}"`);
   return [...MODS.filter((m) => mods.has(m.toLowerCase())), keyName(key)].join("+");
@@ -89,6 +97,7 @@ export function runCommand(id: string) {
 
 /** Run the command bound to a key event. Returns true when the key was used. */
 export function handleKey(e: KeyboardEvent): boolean {
+  if (e.isComposing) return false; // keys typed into an input method editor
   const c = byKey.get(eventCombo(e));
   if (!c) return false;
   if (available(c) && c.run() === false) return false;

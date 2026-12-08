@@ -35,6 +35,22 @@ export async function loadStore() {
 /** The raw contents of a file; only settings.ts and the state accessors below use it. */
 export const raw = (f: File) => data[f];
 
+/** Why saving a file is on hold (settings.json is invalid after an outside edit): saving would overwrite it. */
+const held: Partial<Record<File, string>> = {};
+
+/** Stop (reason) or resume (null) writing a file. Changes made meanwhile stay pending. */
+export function holdSaves(f: File, reason: string | null) {
+  if (reason) held[f] = reason;
+  else delete held[f];
+}
+
+/** Take a file's contents as changed on disk: replaces the data, drops changes not saved yet. */
+export function replaceRaw(f: File, value: Obj) {
+  data[f] = value;
+  pending.delete(f);
+  clearTimeout(timers[f]);
+}
+
 /** Save a file soon (changes made in quick succession are written once). */
 export function saveSoon(f: File) {
   pending.add(f);
@@ -44,6 +60,10 @@ export function saveSoon(f: File) {
 
 async function save(f: File) {
   clearTimeout(timers[f]);
+  if (held[f]) {
+    if (pending.has(f)) toast(`Not saved: ${held[f]}`, 5000);
+    return;
+  }
   if (!pending.delete(f)) return;
   try {
     await queues[f](() => invoke("store_save", { file: f, value: data[f] }));

@@ -665,7 +665,8 @@ kbd {
 
 /* ================================================================ palette */
 
-#palette {
+/* modal overlays: the palette and the settings panel */
+#palette, #settings {
   position: fixed;
   inset: 0;
   display: flex;
@@ -675,16 +676,15 @@ kbd {
   background: rgba(0, 0, 0, 0.3);
   z-index: 50;
 }
-.palette-box {
-  width: min(640px, 90vw);
+.palette-box, .settings-box {
+  display: flex;
+  flex-direction: column;
   background: var(--bg-widget);
   border: 1px solid var(--border-soft);
   border-radius: 10px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
 }
+.palette-box { width: min(640px, 90vw); padding: 8px; }
 #palette-input {
   background: var(--bg-deep);
   color: var(--fg-bright);
@@ -864,6 +864,8 @@ kbd {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
   color: var(--fg-bright);
   font-size: 12.5px;
+  white-space: pre-line;
+  max-width: min(560px, 80vw);
   transition: opacity 0.35s, transform 0.35s;
 }
 .toast.out { opacity: 0; transform: translateY(6px); }
@@ -887,26 +889,8 @@ kbd {
 
 /* ================================================================ settings */
 
-#settings {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding-top: 6vh;
-  background: rgba(0, 0, 0, 0.3);
-  z-index: 45; /* under the palette */
-}
-.settings-box {
-  width: min(760px, 92vw);
-  max-height: 84vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-widget);
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
-}
+#settings { padding-top: 6vh; z-index: 45; /* under the palette */ }
+.settings-box { width: min(760px, 92vw); max-height: 84vh; }
 .settings-head {
   display: flex;
   align-items: center;
