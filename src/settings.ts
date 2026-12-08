@@ -10,7 +10,7 @@ export type Def<T> = Meta & {
   valid: (v: unknown) => v is T;
 } & (
   | { kind: "boolean" }
-  | { kind: "number"; min: number; max: number }
+  | { kind: "number"; min: number; max: number; step: number }
   | { kind: "string" }
   | { kind: "choice"; choices: readonly { value: T; label: string }[] }
 );
@@ -18,8 +18,11 @@ export type Def<T> = Meta & {
 const bool = (d: boolean, m: Meta): Def<boolean> =>
   ({ ...m, kind: "boolean", default: d, valid: (v): v is boolean => typeof v === "boolean" });
 
-const num = (d: number, min: number, max: number, m: Meta): Def<number> =>
-  ({ ...m, kind: "number", min, max, default: d, valid: (v): v is number => typeof v === "number" && v >= min && v <= max });
+/** A number from `min` to `max`; `step` 1 means whole numbers only. */
+const num = (d: number, min: number, max: number, step: number, m: Meta): Def<number> => ({
+  ...m, kind: "number", min, max, step, default: d,
+  valid: (v): v is number => typeof v === "number" && v >= min && v <= max && (step !== 1 || Number.isInteger(v)),
+});
 
 const str = (d: string, m: Meta): Def<string> =>
   ({ ...m, kind: "string", default: d, valid: (v): v is string => typeof v === "string" });
@@ -27,29 +30,84 @@ const str = (d: string, m: Meta): Def<string> =>
 const choice = <T extends string>(choices: readonly { value: T; label: string }[], d: NoInfer<T>, m: Meta): Def<T> =>
   ({ ...m, kind: "choice", choices, default: d, valid: (v): v is T => choices.some((c) => c.value === v) });
 
+/** Colour themes; their colours are in style.css (`:root[data-theme="..."]`), see theme.ts. */
+export const THEMES = [
+  { value: "one-dark", label: "One Dark", dark: true },
+  { value: "one-light", label: "One Light", dark: false },
+  { value: "dimmed", label: "Dimmed", dark: true },
+  { value: "midnight", label: "Midnight", dark: true },
+] as const;
+
 export const schema = {
+  "ui.theme": choice(THEMES, "one-dark", {
+    section: "Window",
+    title: "Colour theme",
+    description: "Colours of the whole window, editor and markdown preview included.",
+  }),
   "tabs.preview": bool(true, {
     section: "Tabs",
     title: "Preview tabs",
     description: "Opening a file with a single click shows it in a preview tab (italic) that the next file replaces. "
       + "Double-click a file or tab to keep it. Turn off to always open a regular tab.",
   }),
+  "editor.fontFamily": str("", {
+    section: "Editor",
+    title: "Font family",
+    description: "Font of the editor, e.g. Fira Code, or a CSS list like \"Fira Code\", Consolas. "
+      + "Empty: Cascadia Code, JetBrains Mono or Consolas.",
+  }),
+  "editor.fontSize": num(13, 8, 32, 1, {
+    section: "Editor",
+    title: "Font size",
+    description: "Font size of the editor in pixels (Ctrl+= zooms the whole window instead).",
+  }),
+  "editor.lineHeight": num(1.6, 1, 3, 0.1, {
+    section: "Editor",
+    title: "Line height",
+    description: "Height of a line as a multiple of the font size.",
+  }),
+  "editor.tabSize": num(4, 1, 16, 1, {
+    section: "Editor",
+    title: "Tab size",
+    description: "Width of a tab character in columns.",
+  }),
   "editor.wordWrap": bool(false, {
     section: "Editor",
     title: "Word wrap",
     description: "Wrap long lines to the width of the editor (Alt+Z).",
+  }),
+  "editor.lineNumbers": bool(true, {
+    section: "Editor",
+    title: "Line numbers",
+    description: "Show line numbers in the gutter.",
+  }),
+  "editor.indentGuides": bool(true, {
+    section: "Editor",
+    title: "Indent guides",
+    description: "Draw a faint vertical line at each indentation level. The step is detected per file "
+      + "(2, 4, ... spaces), falling back to the tab size.",
+  }),
+  "editor.renderWhitespace": bool(false, {
+    section: "Editor",
+    title: "Show whitespace",
+    description: "Show spaces as dots and tabs as arrows.",
   }),
   "markdown.defaultView": choice([{ value: "preview", label: "Preview" }, { value: "source", label: "Source" }], "preview", {
     section: "Markdown",
     title: "Open markdown files in",
     description: "How markdown files open. Switching a file with Ctrl+Shift+V also changes this.",
   }),
+  "ui.fontFamily": str("", {
+    section: "Window",
+    title: "UI font family",
+    description: "Font of everything outside the editor. Empty: Segoe UI. Use Zoom to make the whole window bigger or smaller.",
+  }),
   "external.editor": str("", {
     section: "Open in Editor",
     title: "Editor",
     description: "Editor used by Open in Editor (Ctrl+E). Empty: the first one found.",
   }),
-  "window.zoom": num(1, 0.5, 2.5, {
+  "window.zoom": num(1, 0.5, 2.5, 0.1, {
     section: "Window",
     title: "Zoom",
     description: "Zoom factor of the whole window (Ctrl+= / Ctrl+- / Ctrl+0).",

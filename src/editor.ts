@@ -1,40 +1,58 @@
 // The single CodeMirror view. Each text tab owns an EditorState that is swapped in when shown.
 import {
   EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
-  highlightSpecialChars, drawSelection,
+  highlightSpecialChars, highlightWhitespace, drawSelection,
 } from "@codemirror/view";
 import { EditorState, Compartment, Prec, type Extension, type StateEffect } from "@codemirror/state";
-import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, foldGutter, foldKeymap } from "@codemirror/language";
+import { syntaxHighlighting, bracketMatching, foldGutter, foldKeymap } from "@codemirror/language";
 import { search, searchKeymap, highlightSelectionMatches, gotoLine } from "@codemirror/search";
 import { defaultKeymap } from "@codemirror/commands";
-import { oneDark } from "@codemirror/theme-one-dark";
 import { createFindPanel, jumpField, setJump, resultHighlight, resultQueryOf, setResultQuery } from "./find";
 import { gitGutter } from "./gitgutter";
+import { indentGuides } from "./indentguides";
+import { codeHighlighter, isDarkTheme } from "./theme";
 import { app, type Tab } from "./state";
-import { onSetting, setSetting, setting } from "./settings";
+import { onSetting, setSetting, setting, type SettingKey } from "./settings";
 import { $, el } from "./util";
 import { UI } from "./icons";
 
+// every colour is a CSS variable of the current theme (style.css), fonts come from settings (applyFont)
 const editorTheme = Prec.highest(EditorView.theme({
-  "&": { height: "100%", fontSize: "13px" },
-  ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.6" },
+  "&": { height: "100%", fontSize: "var(--editor-size, 13px)", color: "var(--fg)", backgroundColor: "var(--bg)" },
+  ".cm-content": { caretColor: "var(--ed-cursor)" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ed-cursor)" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
+    { backgroundColor: "var(--ed-selection)" },
+  "&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket": { backgroundColor: "var(--ed-bracket)" },
+  ".cm-tooltip": { border: "none", backgroundColor: "var(--bg-widget)", color: "var(--fg)" },
+  ".cm-scroller": { fontFamily: "var(--editor-font, var(--mono))", lineHeight: "var(--editor-line-height, 1.6)" },
   "&.cm-focused": { outline: "none" },
-  ".cm-gutters": { borderRight: "none", backgroundColor: "var(--bg)" },
+  ".cm-gutters": { borderRight: "none", backgroundColor: "var(--bg)", color: "var(--ed-gutter)" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 12px 0 16px", minWidth: "40px" },
-  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "#c8ccd4" },
-  ".cm-activeLine": { backgroundColor: "rgba(255,255,255,0.035)" },
+  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ed-gutter-active)" },
+  ".cm-activeLine": { backgroundColor: "var(--ed-active-line)" },
   ".cm-searchMatch": { backgroundColor: "rgba(229,192,123,0.22)", outline: "1px solid rgba(229,192,123,0.45)", borderRadius: "2px" },
   ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "rgba(255,150,50,0.28)", outline: "1px solid #ff9632" },
-  ".cm-selectionMatch": { backgroundColor: "rgba(97,175,239,0.18)" },
-  ".cm-jump-line": { backgroundColor: "rgba(97,175,239,0.12)", boxShadow: "inset 2px 0 0 #61afef" },
+  ".cm-selectionMatch": { backgroundColor: "rgba(var(--accent-rgb), 0.18)" },
+  ".cm-jump-line": { backgroundColor: "rgba(var(--accent-rgb), 0.12)", boxShadow: "inset 2px 0 0 var(--accent)" },
   ".cm-jump-match": { backgroundColor: "rgba(255,150,50,0.28)", outline: "1px solid #ff9632", borderRadius: "2px" },
   ".cm-result-hit": { backgroundColor: "rgba(229,192,123,0.2)", borderRadius: "2px" },
   ".cm-panels": { backgroundColor: "transparent", border: "none" },
-}, { dark: true }));
+}));
 
-const wrapComp = new Compartment();
 export let wrapOn = setting("editor.wordWrap");
-const wrapExt = () => (wrapOn ? EditorView.lineWrapping : []);
+
+/** Extensions that follow settings. They live in each state (a compartment), brought up to date when shown. */
+const prefsComp = new Compartment();
+const prefsExt = (): Extension => [
+  EditorView.darkTheme.of(isDarkTheme()),
+  wrapOn ? EditorView.lineWrapping : [],
+  EditorState.tabSize.of(setting("editor.tabSize")),
+  setting("editor.lineNumbers") ? lineNumbers() : [],
+  setting("editor.indentGuides") ? indentGuides : [],
+  setting("editor.renderWhitespace") ? highlightWhitespace() : [],
+];
+const prefKeys: SettingKey[] = ["ui.theme", "editor.wordWrap", "editor.tabSize", "editor.lineNumbers", "editor.indentGuides", "editor.renderWhitespace"];
 
 let onSelection = () => {};
 /** Called whenever the selection of the shown document changes. */
@@ -42,7 +60,6 @@ export function onEditorSelection(fn: () => void) { onSelection = fn; }
 
 // shared by every state: building them once keeps tab creation cheap
 const common: Extension[] = [
-  lineNumbers(),
   gitGutter,
   highlightActiveLineGutter(),
   highlightSpecialChars(),
@@ -65,15 +82,14 @@ const common: Extension[] = [
   jumpField,
   resultHighlight,
   keymap.of([{ key: "Mod-g", run: gotoLine }, ...searchKeymap, ...foldKeymap, ...defaultKeymap]),
-  oneDark,
-  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  syntaxHighlighting(codeHighlighter),
   editorTheme,
   EditorView.updateListener.of((u) => { if (u.selectionSet) onSelection(); }),
 ];
 
 /** Extensions for a document; `big` turns off the costlier extras. */
 export function extensions(lang: Extension | null, big: boolean): Extension[] {
-  return [common, big ? [] : highlightSelectionMatches(), wrapComp.of(wrapExt()), lang ?? []];
+  return [prefsComp.of(prefsExt()), common, big ? [] : highlightSelectionMatches(), lang ?? []];
 }
 
 export const view = new EditorView({ parent: $("#editor"), state: EditorState.create({ extensions: extensions(null, false) }) });
@@ -82,7 +98,7 @@ const blank = view.state;
 /** Put a tab's state into the view, bringing view-wide settings up to date. */
 export function showState(state: EditorState) {
   view.setState(state);
-  const effects: StateEffect<unknown>[] = [wrapComp.reconfigure(wrapExt())];
+  const effects: StateEffect<unknown>[] = [prefsComp.reconfigure(prefsExt())];
   // project-search highlights from an older search term
   const q = resultQueryOf(state);
   if (q && q !== app.resultQuery) effects.push(setResultQuery.of(app.resultQuery));
@@ -96,10 +112,34 @@ export function clearEditor() {
 
 export const setWrap = (on: boolean) => setSetting("editor.wordWrap", on);
 
-onSetting("editor.wordWrap", (on) => {
-  wrapOn = on;
-  view.dispatch({ effects: wrapComp.reconfigure(wrapExt()) });
-});
+onSetting("editor.wordWrap", (on) => { wrapOn = on; });
+for (const k of prefKeys) onSetting(k, () => view.dispatch({ effects: prefsComp.reconfigure(prefsExt()) }));
+
+// ------------------------------------------------------------------ fonts
+
+const root = document.documentElement.style;
+
+/** A font setting as a CSS font-family list: a plain name is quoted, a list is used as it is. */
+const fontList = (v: string, fallback: string) => {
+  v = v.trim();
+  if (!v) return null;
+  return `${/[,"']/.test(v) ? v : `"${v}"`}, ${fallback}`;
+};
+
+function setVar(name: string, value: string | null) {
+  if (value == null) root.removeProperty(name);
+  else root.setProperty(name, value);
+}
+
+function applyFont() {
+  setVar("--editor-font", fontList(setting("editor.fontFamily"), "var(--mono)"));
+  setVar("--editor-size", `${setting("editor.fontSize")}px`);
+  setVar("--editor-line-height", String(setting("editor.lineHeight")));
+  setVar("--ui", fontList(setting("ui.fontFamily"), "var(--ui-default)"));
+  view.requestMeasure();
+}
+applyFont();
+for (const k of ["editor.fontFamily", "editor.fontSize", "editor.lineHeight", "ui.fontFamily"] as const) onSetting(k, applyFont);
 
 /** The tab is in the editor (not in markdown preview, image view, ...). */
 export const isShown = (t: Tab | null): t is Tab => !!t && app.shownTab === t;

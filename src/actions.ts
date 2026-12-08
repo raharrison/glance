@@ -13,7 +13,8 @@ import { openPalette } from "./palette";
 import { openInEditor, preferredEditor } from "./editors";
 import { pickFolder } from "./project";
 import { navigate, reopenClosed } from "./session";
-import { setSetting, setting } from "./settings";
+import { setSetting, setting, THEMES } from "./settings";
+import { showMenu } from "./menu";
 import { zoom } from "./zoom";
 import { openSettings, openSettingsFile } from "./settingsview";
 import { basename, copyText, toast, winPath } from "./util";
@@ -116,6 +117,10 @@ command({ id: "view.outline", category: "View", title: "Show Outline", run: () =
 command({ id: "view.toggleSidebar", category: "View", title: "Toggle Sidebar", keys: ["Ctrl+B"], run: () => toggleSidebar() });
 command({ id: "view.collapseFolders", category: "View", title: "Collapse All Folders", when: hasRoot, run: () => tree.collapseAll() });
 command({ id: "view.toggleWordWrap", category: "View", title: "Toggle Word Wrap", keys: ["Alt+Z"], run: () => toggleWrap() });
+const toggle = (k: "editor.lineNumbers" | "editor.indentGuides" | "editor.renderWhitespace") => () => setSetting(k, !setting(k));
+command({ id: "view.toggleLineNumbers", category: "View", title: "Toggle Line Numbers", run: toggle("editor.lineNumbers") });
+command({ id: "view.toggleIndentGuides", category: "View", title: "Toggle Indent Guides", run: toggle("editor.indentGuides") });
+command({ id: "view.toggleWhitespace", category: "View", title: "Toggle Whitespace", run: toggle("editor.renderWhitespace") });
 command({
   id: "markdown.toggle", category: "View", title: "Toggle Markdown Preview", keys: ["Ctrl+Shift+V"],
   when: () => !!app.active?.md,
@@ -129,6 +134,12 @@ command({ id: "view.zoomReset", category: "View", title: "Reset Zoom", keys: ["C
 // ------------------------------------------------------------------ preferences
 
 command({ id: "settings.open", category: "Preferences", title: "Open Settings", keys: ["Ctrl+,"], run: () => openSettings() });
+command({
+  id: "settings.theme", category: "Preferences", title: "Colour Theme…",
+  run: () => showMenu(window.innerWidth / 2 - 90, 60, THEMES.map((th) => ({
+    label: th.label, checked: setting("ui.theme") === th.value, action: () => setSetting("ui.theme", th.value),
+  }))),
+});
 command({
   id: "settings.openJson", category: "Preferences", title: "Open Settings File (JSON)",
   run: () => openSettingsFile(),

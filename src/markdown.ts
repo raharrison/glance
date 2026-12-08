@@ -5,7 +5,8 @@ import DOMPurify from "dompurify";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { highlightCode, classHighlighter } from "@lezer/highlight";
+import { highlightCode } from "@lezer/highlight";
+import { codeHighlighter } from "./theme";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { dirname, safeDecode, toast } from "./util";
 
@@ -67,7 +68,7 @@ async function highlightBlock(code: HTMLElement, lang: string) {
   highlightCode(
     text,
     tree,
-    classHighlighter,
+    codeHighlighter,
     (t, cls) => {
       if (!cls) return frag.append(t);
       const s = document.createElement("span");

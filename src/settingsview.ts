@@ -54,11 +54,12 @@ function control(k: SettingKey): { node: HTMLElement; update: () => void } {
   }
   const input = el("input", "set-input") as HTMLInputElement;
   input.spellcheck = false;
+  if (def.default === "") input.placeholder = "Default";
   if (def.kind === "number") {
     input.type = "number";
     input.min = String(def.min);
     input.max = String(def.max);
-    input.step = def.max - def.min <= 5 ? "0.1" : "1";
+    input.step = String(def.step);
   }
   const commit = () => {
     const v = def.kind === "number" ? Number(input.value) : input.value;
