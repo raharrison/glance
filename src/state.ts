@@ -1,0 +1,60 @@
+// Shared application state and the types that describe it.
+import type { EditorState } from "@codemirror/state";
+import type { SearchQuery } from "@codemirror/search";
+import type { Hunk } from "./gitgutter";
+
+export type FileContent =
+  | { kind: "text"; content: string; size: number; lossy: boolean; encoding: string }
+  | { kind: "binary"; size: number }
+  | { kind: "image"; size: number } // shown from disk via the asset protocol
+  | { kind: "large"; size: number };
+
+export type Tab = {
+  path: string;
+  name: string;
+  preview: boolean;
+  content?: FileContent;
+  error?: string;
+  /** Editor state of a text file. While the tab is `app.shownTab`, `view.state` is the live one. */
+  state?: EditorState;
+  topPos?: number;
+  lang?: string;
+  md?: { mode: "preview" | "source"; scroll: number };
+  hunks?: Hunk[];
+  /** The first load, while it is in flight */
+  loading?: Promise<void>;
+  /** Bumped on every read, so a slow older read never overwrites a newer one */
+  loadSeq: number;
+  /** The user chose "open anyway" (large / binary file, SVG source); kept across reloads */
+  force?: boolean;
+  /** Bumped on every reload (cache buster for images) */
+  version: number;
+};
+
+export const app = {
+  /** Open folder: absolute, forward slashes, no trailing slash except for drive roots ("C:/") */
+  root: null as string | null,
+  tabs: [] as Tab[],
+  active: null as Tab | null,
+  /** Tab whose state is loaded in the EditorView. Only set while the editor is visible. */
+  shownTab: null as Tab | null,
+  /** Tab rendered in the markdown view */
+  shownMd: null as Tab | null,
+  indexReady: false,
+  indexInfo: "",
+  /** Absolute path -> git status letter */
+  gitFiles: new Map<string, string>(),
+  gitBranch: null as string | null,
+  /** Sidebar search term, highlighted in files opened from the results */
+  resultQuery: null as SearchQuery | null,
+};
+
+const rootPrefix = () => (app.root!.endsWith("/") ? app.root! : app.root + "/");
+
+export const joinRoot = (rel: string) => rootPrefix() + rel;
+
+export const relPath = (p: string) => {
+  if (!app.root) return p;
+  const pre = rootPrefix();
+  return p.startsWith(pre) ? p.slice(pre.length) : p;
+};

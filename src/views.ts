@@ -1,0 +1,274 @@
+// The main content area (editor / markdown / image and other placeholders / welcome),
+// breadcrumbs and the status bar.
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { EditorView } from "@codemirror/view";
+import { app, relPath, type Tab } from "./state";
+import { isShown, setWrap, showState, view, wrapOn } from "./editor";
+import { isExternal, renderMarkdown, resolvePath, scrollToAnchor } from "./markdown";
+import { activate, forceLoad, openFile } from "./tabs";
+import { revealInTree } from "./sidebar";
+import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./editors";
+import { pickFolder } from "./project";
+import { showMenu } from "./menu";
+import { fileIcon, iconImg, UI } from "./icons";
+import { $, el, fmtSize } from "./util";
+
+const editorEl = $("#editor");
+const mdEl = $("#md-view");
+const altEl = $("#alt-view");
+const welcomeEl = $("#welcome");
+
+// ------------------------------------------------------------------ main area
+
+function saveEditor() {
+  const t = app.shownTab;
+  if (t?.state) {
+    t.state = view.state;
+    t.topPos = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
+  }
+}
+
+export function saveMdScroll(t: Tab) {
+  if (app.shownMd === t) t.md!.scroll = mdEl.scrollTop;
+}
+
+export function renderMain(restore = true) {
+  const t = app.active;
+  const mode = !t ? "none" : t.state ? (t.md?.mode === "preview" ? "md" : "editor") : "alt";
+
+  if (app.shownMd && (mode !== "md" || app.shownMd !== t)) {
+    saveMdScroll(app.shownMd);
+    app.shownMd = null;
+  }
+  if (mode !== "md") mdEl.replaceChildren();
+  // the editor only holds a tab while it is visible: its scroll position can't be read once hidden
+  if (app.shownTab && (mode !== "editor" || app.shownTab !== t)) {
+    saveEditor();
+    app.shownTab = null;
+  }
+
+  welcomeEl.classList.toggle("hidden", mode !== "none");
+  editorEl.classList.toggle("hidden", mode !== "editor");
+  mdEl.classList.toggle("hidden", mode !== "md");
+  altEl.classList.toggle("hidden", mode !== "alt");
+
+  if (mode === "none") return renderWelcome();
+  if (mode === "alt") return renderAlt(t!);
+  if (mode === "md") {
+    if (app.shownMd !== t) {
+      renderMarkdown(mdEl, t!.state!.doc.toString(), t!.path, app.root);
+      app.shownMd = t;
+      mdEl.scrollTop = restore ? t!.md!.scroll : 0;
+    }
+    return;
+  }
+  if (app.shownTab !== t) {
+    showState(t!.state!);
+    app.shownTab = t;
+    if (restore && t!.topPos) view.dispatch({ effects: EditorView.scrollIntoView(t!.topPos, { y: "start" }) });
+  }
+}
+
+export function setMdMode(t: Tab, mode: "preview" | "source") {
+  if (!t.md || t.md.mode === mode) return;
+  saveMdScroll(t);
+  t.md.mode = mode;
+  localStorage.setItem("mdMode", mode);
+  if (app.active !== t) return;
+  activate(t);
+  if (mode === "source") view.focus();
+  else mdEl.focus();
+}
+
+export function showAnchor(t: Tab, anchor: string) {
+  if (app.shownMd === t) scrollToAnchor(mdEl, anchor);
+}
+
+// links inside the markdown preview
+function linkTarget(e: MouseEvent) {
+  const a = (e.target as HTMLElement).closest("a");
+  if (a) e.preventDefault(); // never let the webview navigate or open a window
+  return a?.getAttribute("href");
+}
+mdEl.addEventListener("click", (e) => {
+  const href = linkTarget(e);
+  const t = app.active;
+  if (!href || !t) return;
+  if (href.startsWith("#")) return showAnchor(t, href.slice(1));
+  if (isExternal(href)) {
+    if (/^(https?|mailto):/i.test(href)) openUrl(href).catch(() => {});
+    return;
+  }
+  const [p, anchor] = href.split("#");
+  openFile(resolvePath(t.path, p, app.root), { anchor, pin: !t.preview });
+});
+mdEl.addEventListener("auxclick", (e) => { linkTarget(e); });
+
+function renderAlt(t: Tab) {
+  altEl.replaceChildren();
+  const reload = (label: string) => {
+    const b = el("button", "btn", label);
+    b.onclick = () => forceLoad(t);
+    return b;
+  };
+  const c = t.content;
+  if (t.error || !c) {
+    altEl.append(el("div", "alt-title", "Could not open file"), el("div", undefined, t.error ?? "unknown error"));
+  } else if (c.kind === "image") {
+    const img = el("img");
+    const info = el("div", "alt-info", fmtSize(c.size));
+    img.onload = () => {
+      if (img.naturalWidth <= 64) img.classList.add("pixel");
+      info.textContent = `${img.naturalWidth} × ${img.naturalHeight}  ·  ${fmtSize(c.size)}`;
+    };
+    img.onerror = () => { info.textContent = `Could not display image  ·  ${fmtSize(c.size)}`; };
+    // straight from disk; the version defeats the cache after a live reload
+    img.src = `${convertFileSrc(t.path)}?v=${t.version}`;
+    altEl.append(img, info);
+    if (t.name.toLowerCase().endsWith(".svg")) altEl.append(reload("View source"));
+  } else if (c.kind === "binary") {
+    altEl.append(el("div", "alt-title", "Binary file"), el("div", "alt-info", fmtSize(c.size)), reload("Open as text anyway"));
+  } else if (c.kind === "large") {
+    altEl.append(el("div", "alt-title", "Large file"), el("div", "alt-info", fmtSize(c.size)), reload("Open anyway"));
+  }
+}
+
+function renderWelcome() {
+  welcomeEl.replaceChildren();
+  const logo = el("div", "logo");
+  logo.innerHTML = `<svg viewBox="0 0 64 64" width="72" height="72" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M24 18L10 32l14 14M40 18l14 14-14 14M35 14l-6 36"/></svg>`;
+  welcomeEl.append(logo);
+  if (!app.root) {
+    const b = el("button", "btn primary", "Open Folder");
+    b.onclick = () => pickFolder();
+    welcomeEl.append(b, el("div", "hint", "or drop a folder onto the window"));
+    return;
+  }
+  const table = el("table", "shortcuts");
+  const rows: [string, string][] = [
+    ["Go to File", "Ctrl+P"],
+    ["Search in Files", "Ctrl+Shift+F"],
+    ["Find in File", "Ctrl+F"],
+    ["Go to Line", "Ctrl+G"],
+    ["Next Search Result", "F4"],
+    ["Toggle Markdown Preview", "Ctrl+Shift+V"],
+    ["Focus File Tree", "Ctrl+Shift+E"],
+    ["Toggle Sidebar", "Ctrl+B"],
+  ];
+  for (const [d, k] of rows) {
+    const tr = el("tr");
+    const td = el("td");
+    for (const part of k.split("+")) td.append(el("kbd", undefined, part));
+    tr.append(el("td", undefined, d), td);
+    table.append(tr);
+  }
+  welcomeEl.append(table);
+}
+
+export function toggleWrap() {
+  setWrap(!wrapOn);
+  renderCrumbs();
+}
+
+// ------------------------------------------------------------------ breadcrumbs + view actions
+
+const crumbs = $("#crumbs");
+const crumbPath = $("#crumb-path");
+const crumbActions = $("#crumb-actions");
+
+export function renderCrumbs() {
+  const t = app.active;
+  crumbs.classList.toggle("hidden", !t);
+  if (!t) return;
+  crumbPath.replaceChildren();
+  const rel = relPath(t.path);
+  const segs = rel.split("/");
+  // folder path of each crumb; files outside the folder show their absolute path
+  let acc = rel !== t.path && app.root ? app.root.replace(/\/$/, "") : "";
+  segs.forEach((s, i) => {
+    if (i) { const sep = el("span", "crumb-sep"); sep.innerHTML = UI.chevron; crumbPath.append(sep); }
+    acc = acc ? `${acc}/${s}` : s;
+    const c = el("span", "crumb" + (i === segs.length - 1 ? " last" : ""));
+    if (i === segs.length - 1) c.append(iconImg(fileIcon(s)));
+    c.append(el("span", undefined, s));
+    const target = acc;
+    c.onclick = () => revealInTree(target);
+    crumbPath.append(c);
+  });
+
+  crumbActions.replaceChildren();
+  if (t.md && t.state) {
+    const seg = el("div", "segmented");
+    for (const mode of ["preview", "source"] as const) {
+      const b = el("button", t.md.mode === mode ? "on" : "", mode === "preview" ? "Preview" : "Source");
+      b.title = "Toggle preview / source (Ctrl+Shift+V)";
+      b.onclick = () => setMdMode(t, mode);
+      seg.append(b);
+    }
+    crumbActions.append(seg);
+  }
+  const ed = preferredEditor();
+  if (ed) {
+    const split = el("div", "split-btn");
+    const main = el("button", "split-main");
+    main.innerHTML = UI.external;
+    main.append(el("span", undefined, ed.name));
+    main.title = `Open in ${ed.name} (Ctrl+E)`;
+    main.onclick = () => openInEditor();
+    const more = el("button", "split-more");
+    more.innerHTML = UI.down;
+    more.title = "Choose editor";
+    more.onclick = () => {
+      const r = more.getBoundingClientRect();
+      showMenu(r.left - 120, r.bottom + 4, editors.map((e) => ({
+        label: e.name,
+        checked: e.id === ed.id,
+        action: () => { setPreferredEditor(e.id); renderCrumbs(); openInEditor(undefined, undefined, undefined, e.id); },
+      })));
+    };
+    split.append(main, more);
+    crumbActions.append(split);
+  }
+  if (t.state) {
+    const w = el("button", "icon-btn" + (wrapOn ? " on" : ""));
+    w.innerHTML = UI.wrap;
+    w.title = "Toggle word wrap (Alt+Z)";
+    w.onclick = toggleWrap;
+    crumbActions.append(w);
+  }
+}
+
+// ------------------------------------------------------------------ status bar
+
+const statusLeft = $("#status-left");
+const statusRight = $("#status-right");
+
+export function updateStatus() {
+  statusLeft.replaceChildren();
+  if (app.gitBranch) {
+    const b = el("span", "branch");
+    b.innerHTML = UI.branch;
+    b.append(app.gitBranch);
+    statusLeft.append(b);
+  }
+  if (app.root) statusLeft.append(el("span", undefined, `${app.root}${app.indexInfo ? "   ·   " + app.indexInfo : ""}`));
+  const right: string[] = [];
+  const t = app.active;
+  if (t?.state) {
+    if (isShown(t)) {
+      const s = view.state;
+      const head = s.selection.main.head;
+      const line = s.doc.lineAt(head);
+      const selLen = Math.abs(s.selection.main.to - s.selection.main.from);
+      right.push(`Ln ${line.number}, Col ${head - line.from + 1}${selLen ? ` (${selLen} selected)` : ""}`);
+    }
+    right.push(t.lang ?? "Plain Text");
+    if (t.content?.kind === "text") {
+      right.push(t.content.encoding + (t.content.lossy ? " (lossy)" : ""));
+      right.push(`${t.state.doc.lines.toLocaleString()} lines`);
+      right.push(fmtSize(t.content.size));
+    }
+  }
+  statusRight.textContent = right.join("     ");
+}

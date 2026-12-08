@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>codeview</title>
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div class="side-tabs">
+          <button class="side-tab active" data-view="files" title="Explorer (Ctrl+Shift+E)">Explorer</button>
+          <button class="side-tab" data-view="search" title="Search (Ctrl+Shift+F)">Search</button>
+          <button class="side-tab" data-view="outline" title="Outline (Ctrl+Shift+O to jump)">Outline</button>
+        </div>
+        <div id="view-files" class="side-view">
+          <div class="section-head">
+            <span id="root-name">No folder</span>
+            <span class="spacer"></span>
+            <button class="icon-btn" id="btn-reveal" title="Reveal active file (Alt+L)"></button>
+            <button class="icon-btn" id="btn-ignored" title="Show ignored files"></button>
+            <button class="icon-btn" id="btn-collapse" title="Collapse all"></button>
+            <button class="icon-btn" id="btn-refresh" title="Refresh"></button>
+            <button class="icon-btn" id="btn-open" title="Open folder (Ctrl+O)"></button>
+          </div>
+          <div id="tree"></div>
+        </div>
+        <div id="view-search" class="side-view hidden">
+          <div class="search-box">
+            <div class="search-field">
+              <input id="search-input" placeholder="Search" spellcheck="false" autocomplete="off" />
+              <button class="opt" id="opt-case" title="Match case">Aa</button>
+              <button class="opt" id="opt-word" title="Match whole word"><u>ab</u></button>
+              <button class="opt" id="opt-regex" title="Use regular expression">.*</button>
+            </div>
+          </div>
+          <div id="search-scope" class="hidden"></div>
+          <div id="search-status"></div>
+          <div id="search-results" tabindex="0"></div>
+        </div>
+        <div id="view-outline" class="side-view hidden">
+          <div id="outline-list"></div>
+        </div>
+      </aside>
+      <div id="splitter"></div>
+      <main id="main">
+        <div id="tabbar"></div>
+        <div id="crumbs" class="hidden">
+          <div id="crumb-path"></div>
+          <div id="crumb-actions"></div>
+        </div>
+        <div id="content">
+          <div id="editor" class="hidden"></div>
+          <div id="md-view" class="hidden" tabindex="0"></div>
+          <div id="alt-view" class="hidden"></div>
+          <div id="welcome"></div>
+        </div>
+      </main>
+    </div>
+    <footer id="statusbar">
+      <span id="status-left"></span>
+      <span id="status-right"></span>
+    </footer>
+    <div id="palette" class="hidden">
+      <div class="palette-box">
+        <input id="palette-input" placeholder="Search files by name  (append :line to jump)" spellcheck="false" autocomplete="off" />
+        <div id="palette-list"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

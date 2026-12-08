@@ -1,0 +1,143 @@
+//! Launching other programs: editors, terminals, Explorer.
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+
+/// A Command that never flashes a console window on Windows.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    c
+}
+
+fn exists(p: &Path) -> bool {
+    // symlink_metadata so Windows "app execution aliases" (wt.exe etc.) count
+    p.symlink_metadata().is_ok()
+}
+
+fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        for ext in [".exe", ".cmd", ".bat", ".com"] {
+            let c = dir.join(format!("{name}{ext}"));
+            if exists(&c) {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+fn expand(s: &str) -> String {
+    let mut out = s.to_string();
+    for var in ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "USERPROFILE"] {
+        if let Ok(v) = std::env::var(var) {
+            out = out.replace(&format!("%{var}%"), &v);
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy)]
+enum Style {
+    Goto,      // code --goto file:line:col
+    Colon,     // zed file:line:col
+    NotepadPP, // notepad++ -nLINE -cCOL file
+}
+
+struct Preset {
+    id: &'static str,
+    name: &'static str,
+    bins: &'static [&'static str],
+    paths: &'static [&'static str],
+    style: Style,
+}
+
+const PRESETS: &[Preset] = &[
+    Preset { id: "code", name: "VS Code", bins: &["code"], paths: &[r"%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd", r"%ProgramFiles%\Microsoft VS Code\bin\code.cmd"], style: Style::Goto },
+    Preset { id: "cursor", name: "Cursor", bins: &["cursor"], paths: &[r"%LOCALAPPDATA%\Programs\cursor\resources\app\bin\cursor.cmd"], style: Style::Goto },
+    Preset { id: "windsurf", name: "Windsurf", bins: &["windsurf"], paths: &[], style: Style::Goto },
+    Preset { id: "zed", name: "Zed", bins: &["zed"], paths: &[r"%LOCALAPPDATA%\Programs\Zed\bin\zed.exe"], style: Style::Colon },
+    Preset { id: "subl", name: "Sublime Text", bins: &["subl"], paths: &[r"%ProgramFiles%\Sublime Text\subl.exe", r"%ProgramFiles%\Sublime Text 3\subl.exe"], style: Style::Colon },
+    Preset { id: "notepad++", name: "Notepad++", bins: &["notepad++"], paths: &[r"%ProgramFiles%\Notepad++\notepad++.exe", r"%ProgramFiles(x86)%\Notepad++\notepad++.exe"], style: Style::NotepadPP },
+];
+
+fn locate(p: &Preset) -> Option<PathBuf> {
+    p.bins
+        .iter()
+        .find_map(|b| which(b))
+        .or_else(|| p.paths.iter().map(|s| PathBuf::from(expand(s))).find(|p| exists(p)))
+}
+
+#[derive(Serialize)]
+pub struct EditorInfo {
+    id: &'static str,
+    name: &'static str,
+}
+
+#[tauri::command]
+pub async fn detect_editors() -> Vec<EditorInfo> {
+    let mut v: Vec<EditorInfo> = PRESETS
+        .iter()
+        .filter(|p| locate(p).is_some())
+        .map(|p| EditorInfo { id: p.id, name: p.name })
+        .collect();
+    v.push(EditorInfo { id: "default", name: "Default app" });
+    v
+}
+
+fn win_path(p: &str) -> String {
+    p.replace('/', "\\")
+}
+
+#[tauri::command]
+pub async fn open_in_editor(editor: String, path: String, line: u32, col: u32) -> Result<(), String> {
+    let file = win_path(&path);
+    if editor == "default" {
+        // ShellExecute; `explorer.exe <file>` would misparse paths containing commas
+        return tauri_plugin_opener::open_path(&file, None::<&str>).map_err(|e| e.to_string());
+    }
+    let spawned = {
+        let p = PRESETS.iter().find(|p| p.id == editor).ok_or("unknown editor")?;
+        let exe = locate(p).ok_or_else(|| format!("{} not found", p.name))?;
+        let mut c = command(&exe);
+        match p.style {
+            Style::Goto => c.arg("--goto").arg(format!("{file}:{line}:{col}")),
+            Style::Colon => c.arg(format!("{file}:{line}:{col}")),
+            Style::NotepadPP => c.arg(format!("-n{line}")).arg(format!("-c{col}")).arg(&file),
+        };
+        c.spawn()
+    };
+    spawned.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn open_terminal(dir: String) -> Result<(), String> {
+    let dir = win_path(&dir);
+    let res = if let Some(wt) = which("wt") {
+        // wt treats a bare ';' anywhere in its arguments as a command separator
+        Command::new(wt).arg("-d").arg(dir.replace(';', r"\;")).spawn()
+    } else {
+        let git_bash = PathBuf::from(expand(r"%ProgramFiles%\Git\git-bash.exe"));
+        if exists(&git_bash) {
+            Command::new(git_bash).arg(format!("--cd={dir}")).spawn()
+        } else {
+            let mut c = Command::new("cmd.exe");
+            c.current_dir(&dir);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                c.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+            }
+            c.spawn()
+        }
+    };
+    res.map(|_| ()).map_err(|e| e.to_string())
+}
