@@ -5,7 +5,7 @@ import { raw, saveSoon } from "./store";
 
 type Meta = { section: string; title: string; description: string };
 
-type Def<T> = Meta & {
+export type Def<T> = Meta & {
   default: T;
   valid: (v: unknown) => v is T;
 } & (
@@ -67,6 +67,16 @@ export function setting<K extends SettingKey>(k: K): SettingValue<K> {
   const v = raw("settings")[k];
   return def.valid(v) ? v : def.default;
 }
+
+export const settingKeys = Object.keys(schema) as SettingKey[];
+
+export const settingDef = <K extends SettingKey>(k: K) => schema[k] as Def<SettingValue<K>>;
+
+/** True when the setting has its default value. */
+export const isDefault = (k: SettingKey) => setting(k) === schema[k].default;
+
+/** Put a setting back to its default. */
+export const resetSetting = <K extends SettingKey>(k: K) => setSetting(k, schema[k].default as SettingValue<K>);
 
 /** Change a setting, save it and tell its listeners. */
 export function setSetting<K extends SettingKey>(k: K, v: SettingValue<K>) {

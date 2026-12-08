@@ -128,6 +128,16 @@ pub fn store_load(store: State<'_, Store>) -> Loaded {
     Loaded { settings, state, warnings }
 }
 
+/// Path of a store file, for opening it in an editor. A missing file is created as `{}` first.
+#[tauri::command]
+pub async fn store_file_path(store: State<'_, Store>, file: StoreFile) -> Result<String, String> {
+    let path = store.file(file);
+    if !path.exists() {
+        store.write_json(&path, &Value::Object(Map::new()))?;
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub async fn store_save(store: State<'_, Store>, file: StoreFile, value: Value) -> Result<(), String> {
     store.write_json(&store.file(file), &value)

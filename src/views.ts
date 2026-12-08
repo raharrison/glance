@@ -12,6 +12,7 @@ import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./ed
 import { openRecentRoot, pickFolder } from "./project";
 import { recentRoots, removeRecentRoot } from "./session";
 import { onSetting, setSetting } from "./settings";
+import { shortcut } from "./commands";
 import { pathKey } from "./store";
 import { showMenu } from "./menu";
 import { fileIcon, iconImg, UI } from "./icons";
@@ -152,24 +153,27 @@ function renderWelcome() {
     return;
   }
   const table = el("table", "shortcuts");
-  const rows: [string, string][] = [
-    ["Go to File", "Ctrl+P"],
-    ["Go Back / Forward", "Alt+← / Alt+→"],
-    ["Reopen Closed Tab", "Ctrl+Shift+T"],
-    ["Search in Files", "Ctrl+Shift+F"],
-    ["Find in File", "Ctrl+F"],
-    ["Go to Line", "Ctrl+G"],
-    ["Next Search Result", "F4"],
-    ["Toggle Markdown Preview", "Ctrl+Shift+V"],
-    ["Focus File Tree", "Ctrl+Shift+E"],
-    ["Toggle Sidebar", "Ctrl+B"],
+  // [label, command ids]: keys come from the command registry
+  const rows: [string, string[]][] = [
+    ["Go to File", ["file.goto"]],
+    ["Show All Commands", ["palette.commands"]],
+    ["Go Back / Forward", ["nav.back", "nav.forward"]],
+    ["Reopen Closed Tab", ["tabs.reopenClosed"]],
+    ["Search in Files", ["search.focus"]],
+    ["Find in File", ["editor.find"]],
+    ["Go to Line", ["file.gotoLine"]],
+    ["Next Search Result", ["search.next"]],
+    ["Toggle Markdown Preview", ["markdown.toggle"]],
+    ["Focus File Tree", ["view.files"]],
+    ["Toggle Sidebar", ["view.toggleSidebar"]],
+    ["Settings", ["settings.open"]],
   ];
-  for (const [d, k] of rows) {
+  for (const [d, ids] of rows) {
     const tr = el("tr");
     const td = el("td");
-    k.split(" / ").forEach((alt, i) => {
+    ids.forEach((id, i) => {
       if (i) td.append(el("span", "kbd-or", "/"));
-      for (const part of alt.split("+")) td.append(el("kbd", undefined, part));
+      for (const part of shortcut(id).split("+")) td.append(el("kbd", undefined, KEY_GLYPH[part] ?? part));
     });
     tr.append(el("td", undefined, d), td);
     table.append(tr);
@@ -177,6 +181,8 @@ function renderWelcome() {
   welcomeEl.append(table);
   renderRecentRoots(5);
 }
+
+const KEY_GLYPH: Record<string, string> = { Left: "←", Right: "→", Up: "↑", Down: "↓" };
 
 /** Recent folders on the welcome screen (without the open one). */
 function renderRecentRoots(max: number) {

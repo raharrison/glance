@@ -8,13 +8,14 @@ import { isShown, view } from "./editor";
 import { closeTab, closeTabs, cycleTab, keepOpen } from "./tabs";
 import { setMdMode, toggleWrap } from "./views";
 import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
-import { focusSearch, isSearchInput, nextResult } from "./search";
-import { isPaletteInput, openPalette } from "./palette";
+import { focusSearch, nextResult } from "./search";
+import { openPalette } from "./palette";
 import { openInEditor, preferredEditor } from "./editors";
 import { pickFolder } from "./project";
 import { navigate, reopenClosed } from "./session";
 import { setSetting, setting } from "./settings";
 import { zoom } from "./zoom";
+import { openSettings, openSettingsFile } from "./settingsview";
 import { basename, copyText, toast, winPath } from "./util";
 
 const hasTab = () => !!app.active;
@@ -95,8 +96,8 @@ command({
   id: "editor.find", category: "Find", title: "Find in File", keys: ["Ctrl+F"],
   when: () => !!app.active,
   run: () => {
-    // the sidebar search box and the palette keep the key
-    if (isSearchInput(document.activeElement) || isPaletteInput(document.activeElement)) return false;
+    // text boxes outside the editor (sidebar search, palette, settings) keep the key
+    if (document.activeElement?.closest("input, select, textarea") && !document.activeElement.closest(".cm-editor")) return false;
     const t = app.active!;
     if (t.md?.mode === "preview") setMdMode(t, "source");
     if (!isShown(t)) return;
@@ -124,6 +125,14 @@ command({
 command({ id: "view.zoomIn", category: "View", title: "Zoom In", keys: ["Ctrl+=", "Ctrl+Shift++", "Ctrl++"], run: () => zoom(1) });
 command({ id: "view.zoomOut", category: "View", title: "Zoom Out", keys: ["Ctrl+-", "Ctrl+Shift+_"], run: () => zoom(-1) });
 command({ id: "view.zoomReset", category: "View", title: "Reset Zoom", keys: ["Ctrl+0"], run: () => zoom(0) });
+
+// ------------------------------------------------------------------ preferences
+
+command({ id: "settings.open", category: "Preferences", title: "Open Settings", keys: ["Ctrl+,"], run: () => openSettings() });
+command({
+  id: "settings.openJson", category: "Preferences", title: "Open Settings File (JSON)",
+  run: () => openSettingsFile(),
+});
 
 // no accidental reloads of the webview
 command({ id: "app.noReload", title: "Reload", keys: ["F5", "Shift+F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R"], palette: false, run: () => {} });

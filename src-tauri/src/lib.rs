@@ -606,6 +606,7 @@ pub fn run() {
             external::open_terminal,
             store::store_load,
             store::store_save,
+            store::store_file_path,
             store::session_load,
             store::session_save,
             store::session_delete,

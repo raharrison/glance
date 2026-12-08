@@ -34,6 +34,7 @@ A file that is not valid JSON is moved aside to `*.json.bad` and reported.
 | Key | Action |
 |---|---|
 | Ctrl+P | Go to file (fuzzy, recently opened files first). `name:42` jumps to line 42 |
+| Ctrl+, | Settings (or "Open Settings File (JSON)" in the command palette to edit settings.json) |
 | Ctrl+Shift+P / F1 | Command palette: every command with its key, recently used first (or type `>` in Ctrl+P) |
 | Alt+Left / Alt+Right | Go back / forward (also mouse buttons 4 / 5) |
 | Ctrl+Shift+T | Reopen closed tab |
@@ -70,7 +71,7 @@ File icons: [material-icon-theme](https://github.com/material-extensions/vscode-
 - `src/tabs.ts` (open / load / reload / close), `src/views.ts` (content area, breadcrumbs, status bar).
 - `src/sidebar.ts` + `src/tree.ts` (file tree), `src/search.ts`, `src/outlineview.ts`, `src/palette.ts`.
 - `src/main.ts` loads settings and state (`src/store.ts`), then starts the app (`src/app.ts`).
-- `src/settings.ts` (preferences schema and access), `src/session.ts` (back/forward, closed tabs, recent files
+- `src/settings.ts` (preferences schema and access), `src/settingsview.ts` (settings panel), `src/session.ts` (back/forward, closed tabs, recent files
   and folders, saved sessions), `src/zoom.ts`.
 - `src/project.ts` (open folder), `src/gitstatus.ts`, `src/editors.ts`, `src/contextmenus.ts`.
 - `src/markdown.ts`, `src/find.ts`, `src/outline.ts`, `src/gitgutter.ts`, `src/menu.ts`, `src/icons.ts`, `src/style.css`.
