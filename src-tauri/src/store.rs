@@ -50,12 +50,12 @@ pub struct Loaded {
 impl Store {
     pub fn new(app: &AppHandle) -> Self {
         // keeps test and development runs away from the real settings
-        if let Some(dir) = std::env::var_os("CODEVIEW_DATA_DIR") {
+        if let Some(dir) = std::env::var_os("GLANCE_DATA_DIR") {
             let dir = PathBuf::from(dir);
             return Store::with_dirs(dir.clone(), dir);
         }
         let p = app.path();
-        let fallback = std::env::temp_dir().join("codeview");
+        let fallback = std::env::temp_dir().join("glance");
         Store::with_dirs(p.app_config_dir().unwrap_or_else(|_| fallback.clone()), p.app_local_data_dir().unwrap_or(fallback))
     }
 
@@ -135,13 +135,27 @@ fn read_object(path: &Path, warnings: &mut Vec<String>) -> (Value, Option<String
     }
 }
 
+impl Store {
+    fn load(&self) -> Loaded {
+        let mut warnings = Vec::new();
+        let (settings, text) = read_object(&self.file(StoreFile::Settings), &mut warnings);
+        self.note_settings_text(text);
+        let (state, _) = read_object(&self.file(StoreFile::State), &mut warnings);
+        Loaded { settings, state, warnings }
+    }
+
+    /// A script that hands settings and state to the page before any of its own code runs
+    /// (`window.__GLANCE_STORE__`, read by src/store.ts), so the first frame already has them.
+    pub fn boot_script(&self) -> String {
+        let json = serde_json::to_string(&self.load()).unwrap_or_else(|_| "null".into());
+        format!("window.__GLANCE_STORE__ = {json};")
+    }
+}
+
+/// Settings and state as they are on disk now (after a reload of the page: the injected copy is old).
 #[tauri::command]
 pub fn store_load(store: State<'_, Store>) -> Loaded {
-    let mut warnings = Vec::new();
-    let (settings, text) = read_object(&store.file(StoreFile::Settings), &mut warnings);
-    store.note_settings_text(text);
-    let (state, _) = read_object(&store.file(StoreFile::State), &mut warnings);
-    Loaded { settings, state, warnings }
+    store.load()
 }
 
 /// Path of a store file, for opening it in an editor. A missing file is created as `{}` first.

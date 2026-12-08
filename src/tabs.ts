@@ -148,6 +148,12 @@ export function applyLoc(t: Tab, loc: Loc) {
   }
 }
 
+/** Start loading the highlighter for a file early (languages cache their loading), e.g. for the tab a
+ *  restored session is about to show. */
+export function preloadLanguage(name: string) {
+  LanguageDescription.matchFilename(languages, name)?.load().catch(() => {});
+}
+
 /** A tab that was restored (or reopened) but not read yet. */
 export const needsLoad = (t: Tab) => !t.loading && t.loadSeq === 0;
 

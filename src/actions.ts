@@ -15,7 +15,8 @@ import { setSetting, setting, THEMES } from "./settings";
 import { showMenu } from "./menu";
 import { zoom } from "./zoom";
 import { openSettings, openSettingsFile } from "./settingsview";
-import { basename, copyText, winPath } from "./util";
+import { basename, copyText, toast, winPath } from "./util";
+import { startupTimings } from "./startup";
 
 const hasTab = () => !!app.active;
 const hasRoot = () => !!app.root;
@@ -137,6 +138,14 @@ command({
 command({
   id: "settings.openJson", category: "Preferences", title: "Open Settings File (JSON)",
   run: () => openSettingsFile(),
+});
+
+command({
+  id: "dev.startupTimings", category: "Developer", title: "Startup Timings",
+  run: async () => {
+    const t = await startupTimings();
+    toast(t.map((x) => `${Math.round(x.ms).toString().padStart(5)} ms  ${x.name}`).join("\n"), 15000);
+  },
 });
 
 // swallows the webview's own reload keys, so a stray F5 doesn't reset the app

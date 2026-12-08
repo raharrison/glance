@@ -1,4 +1,4 @@
-# codeview TODO
+# Glance TODO
 
 ## Tabs and windows
 
@@ -8,7 +8,7 @@
 
 ## Navigation
 
-- [ ] "Open with codeview" in the Explorer right-click menu (registry entry / small installer script)
+- [ ] "Open with Glance" in the Explorer right-click menu (registry entry / small installer script)
 - [ ] Go to definition by text: `Ctrl+click` an identifier to search for its definition across the project
 - [ ] Bookmarks (toggle with `Ctrl+F2`, list in sidebar)
 - [ ] Sticky scroll: pin the current function/class header while scrolling
@@ -52,7 +52,7 @@
 - [x] Colour themes: One Dark, One Light, Dimmed, Midnight
 - [x] settings.json reloads when edited outside the app; bad values are reported, an invalid file is never overwritten
 
-- [x] Settings and state in JSON files (settings.json, state.json, per-folder sessions) instead of localStorage, with a typed settings schema
+- [x] Settings and state in JSON files (settings.json, state.json, per-folder sessions), with a typed settings schema
 - [x] Setting to turn off preview tabs (`tabs.preview`, toggle in the tab / tab bar menu)
 - [x] Back / forward history (`Alt+Left` / `Alt+Right`, mouse buttons 4/5), symbol picks included; Escape in `@` mode restores the cursor
 - [x] Reopen closed tab (`Ctrl+Shift+T`) at its cursor position

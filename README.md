@@ -1,16 +1,16 @@
-# codeview
+# Glance
 
-A fast, read-only source viewer. Tauri 2 (Rust) + CodeMirror 6.
+A fast, read-only viewer for folders: code, markdown, images, search and git. Tauri 2 (Rust) + CodeMirror 6.
 
 ## Run
 
     npm install
     npm run tauri dev                 # dev mode, hot-reloads the frontend
-    npm run tauri build               # release exe: src-tauri/target/release/codeview.exe
+    npm run tauri build               # release exe: src-tauri/target/release/glance.exe
 
 Open a folder directly:
 
-    codeview.exe C:\path\to\project
+    glance.exe C:\path\to\project
 
 Or use the Open button (Ctrl+O), or drop a folder onto the window. The last folder is reopened on start,
 with its open tabs, cursor and scroll positions and expanded folders. Recent folders are listed on the
@@ -20,13 +20,13 @@ welcome screen and when you click the folder name at the top of the tree.
 
 Stored as JSON files (written by `src-tauri/src/store.rs`):
 
-- `%APPDATA%\local.codeview.viewer\settings.json`: preferences, only the ones changed from their default,
+- `%APPDATA%\local.glance.viewer\settings.json`: preferences, only the ones changed from their default,
   e.g. `{ "tabs.preview": false }`. Every setting is declared in `src/settings.ts`.
-- `%LOCALAPPDATA%\local.codeview.viewer\state.json`: recent folders, sidebar width, recently used commands.
-- `%LOCALAPPDATA%\local.codeview.viewer\sessions\<folder>-<hash>.json`: per folder: open tabs, cursor and
+- `%LOCALAPPDATA%\local.glance.viewer\state.json`: recent folders, sidebar width, recently used commands.
+- `%LOCALAPPDATA%\local.glance.viewer\sessions\<folder>-<hash>.json`: per folder: open tabs, cursor and
   scroll positions, expanded folders, recently opened files.
 
-Set `CODEVIEW_DATA_DIR` to keep all of them in another folder (for test runs).
+Set `GLANCE_DATA_DIR` to keep all of them in another folder (for test runs).
 A file that is not valid JSON is moved aside to `*.json.bad` and reported (at startup).
 
 settings.json can be edited while the app runs (Ctrl+Shift+P, "Open Settings File"): changes apply when the

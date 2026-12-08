@@ -11,12 +11,16 @@ import { scheduleOutlineSync } from "./outlineview";
 import { scheduleGit } from "./gitstatus";
 import { contentMenu } from "./contextmenus";
 import { setRoot } from "./project";
+import { showWindow } from "./titlebar";
 import { navigate, recentRoots, saveSession, scheduleSave } from "./session";
 import { flushStore } from "./store";
 import { initZoom } from "./zoom";
 import { handleKey } from "./commands";
 import "./actions";
 import { $ } from "./util";
+import { mark } from "./startup";
+
+mark("app code loaded");
 
 onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleSave(); });
 
@@ -71,12 +75,26 @@ getCurrentWebview().onDragDropEvent(async (ev) => {
 
 // ------------------------------------------------------------------ boot
 
-(async () => {
-  initZoom();
-  activate(null);
-  const init = await invoke<string | null>("initial_root");
+/** The folder to open: the one on the command line (handed over with the settings on first load,
+ *  asked for after a reload of the page), else the last one. */
+async function openStartFolder() {
+  const injected = (window as unknown as { __GLANCE_ROOT__?: string | null }).__GLANCE_ROOT__;
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const init = injected !== undefined && nav?.type !== "reload" ? injected : await invoke<string | null>("initial_root");
   const last = recentRoots()[0];
   if (init && (await setRoot(init))) return;
   if (last && (await setRoot(last))) return;
   activate(null);
+}
+
+(async () => {
+  initZoom();
+  activate(null);
+  mark("first render");
+  // the window shows once the folder is in (tree, restored tabs, the active file read and highlighted),
+  // or after a short wait for a slow one
+  const ready = openStartFolder().then(() => app.active?.loading);
+  await Promise.race([ready, new Promise((r) => setTimeout(r, 300))]);
+  showWindow();
+  mark("window shown");
 })();

@@ -9,6 +9,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 mod external;
+mod startup;
 mod git;
 mod search;
 mod store;
@@ -271,15 +272,44 @@ async fn paths_exist(paths: Vec<String>) -> Vec<bool> {
 // ---------------------------------------------------------------- app
 
 pub fn run() {
+    startup::mark("run");
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // visibility is ours (the window shows once the page is ready), decorations follow a setting
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE
+                        - tauri_plugin_window_state::StateFlags::DECORATIONS,
+                )
+                .build(),
+        )
         .manage(Arc::new(AppState::default()))
         .setup(|app| {
-            app.manage(store::Store::new(app.handle()));
+            startup::mark("setup");
+            let store = store::Store::new(app.handle());
+            // the folder given on the command line comes along too, saving a round trip
+            let root = serde_json::to_string(&initial_root()).unwrap_or_else(|_| "null".into());
+            let boot = format!("{}
+window.__GLANCE_ROOT__ = {root};", store.boot_script());
+            app.manage(store);
             store::watch_settings(app.handle());
+            // the window (hidden, see tauri.conf.json) is made here to give the page its settings up
+            // front; the page shows it once its first frame is ready
+            let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("no main window in tauri.conf.json")?;
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .initialization_script(&boot)
+                .build()?;
+            // a page that fails to load must not leave an invisible window behind
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                if !window.is_visible().unwrap_or(true) {
+                    let _ = window.show();
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -298,7 +328,14 @@ pub fn run() {
                 }
             }
         })
+        .on_page_load(|_, p| {
+            startup::mark(match p.event() {
+                tauri::webview::PageLoadEvent::Started => "page load started",
+                tauri::webview::PageLoadEvent::Finished => "page load finished",
+            })
+        })
         .invoke_handler(tauri::generate_handler![
+            startup::startup_marks,
             initial_root,
             open_root,
             list_dir,
@@ -321,5 +358,5 @@ pub fn run() {
             store::close_window
         ])
         .run(tauri::generate_context!())
-        .expect("error while running codeview");
+        .expect("error while running Glance");
 }

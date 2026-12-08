@@ -1,8 +1,10 @@
-// File/folder icons from material-icon-theme (MIT), resolved like VS Code does.
-import manifest from "material-icon-theme/dist/material-icons.json";
+// File/folder icons from material-icon-theme (MIT), resolved like VS Code does. The lookup tables come
+// from a trimmed copy of the theme's manifest (virtual:material-icons, see vite.config.ts); the SVGs are
+// separate files (no-inline), so only the icons on screen are ever loaded.
+import icons from "virtual:material-icons";
 
 const urls = import.meta.glob("/node_modules/material-icon-theme/icons/*.svg", {
-  query: "?url",
+  query: "?url&no-inline",
   import: "default",
   eager: true,
 }) as Record<string, string>;
@@ -10,50 +12,31 @@ const urls = import.meta.glob("/node_modules/material-icon-theme/icons/*.svg", {
 const byFile = new Map<string, string>();
 for (const [p, u] of Object.entries(urls)) byFile.set(p.slice(p.lastIndexOf("/") + 1, -4), u);
 
-type Manifest = {
-  iconDefinitions: Record<string, { iconPath: string }>;
-  fileNames: Record<string, string>;
-  fileExtensions: Record<string, string>;
-  folderNames: Record<string, string>;
-  folderNamesExpanded: Record<string, string>;
-  file: string;
-  folder: string;
-  folderExpanded: string;
-};
-const m = manifest as unknown as Manifest;
+const fileNames = new Map(Object.entries(icons.fileNames));
+const fileExts = new Map(Object.entries(icons.fileExtensions));
+const folderNames = new Map(Object.entries(icons.folderNames));
+const folderNamesOpen = new Map(Object.entries(icons.folderNamesOpen));
 
-const lower = (o: Record<string, string>) => {
-  const r = new Map<string, string>();
-  for (const k in o) r.set(k.toLowerCase(), o[k]);
-  return r;
-};
-const fileNames = lower(m.fileNames);
-const fileExts = lower(m.fileExtensions);
-const folderNames = lower(m.folderNames);
-const folderOpen = lower(m.folderNamesExpanded);
-
-function urlFor(id: string): string {
-  const def = m.iconDefinitions[id];
-  const name = def ? def.iconPath.slice(def.iconPath.lastIndexOf("/") + 1, -4) : "file";
-  return byFile.get(name) ?? byFile.get("file")!;
-}
+const urlFor = (name: string) => byFile.get(name) ?? byFile.get("file")!;
 
 const fileCache = new Map<string, string>();
 export function fileIcon(name: string): string {
   const n = name.toLowerCase();
   let url = fileCache.get(n);
   if (url) return url;
-  let id = fileNames.get(n);
+  let icon = fileNames.get(n);
   // try the longest compound extension first: "a.test.ts" -> "test.ts" -> "ts"
-  for (let i = n.indexOf("."); !id && i >= 0; i = n.indexOf(".", i + 1)) id = fileExts.get(n.slice(i + 1));
-  url = urlFor(id ?? m.file);
+  for (let i = n.indexOf("."); !icon && i >= 0; i = n.indexOf(".", i + 1)) icon = fileExts.get(n.slice(i + 1));
+  url = urlFor(icon ?? icons.file);
   fileCache.set(n, url);
   return url;
 }
 
 export function folderIcon(name: string, open: boolean): string {
   const n = name.toLowerCase();
-  return urlFor((open ? folderOpen : folderNames).get(n) ?? (open ? m.folderExpanded : m.folder));
+  const closed = folderNames.get(n);
+  if (!open) return urlFor(closed ?? icons.folder);
+  return urlFor(folderNamesOpen.get(n) ?? (closed ? closed + "-open" : icons.folderOpen));
 }
 
 export function iconImg(url: string, cls = "ficon"): HTMLImageElement {

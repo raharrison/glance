@@ -17,11 +17,16 @@ const ICONS = {
   close: `<svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg>`,
 };
 
-/** Window title for the open folder: "name - codeview" on the taskbar, just the name in the title bar
+/** Window title for the open folder: "name - Glance" on the taskbar, just the name in the title bar
  *  (its logo already says which app this is). */
 export function setWindowTitle(folder: string) {
   titleEl.textContent = folder;
-  win.setTitle(`${folder} - codeview`).catch(() => {});
+  win.setTitle(`${folder} - Glance`).catch(() => {});
+}
+
+/** The window starts hidden (no half-drawn or wrongly themed first frames); shown once the page is ready. */
+export function showWindow() {
+  win.show().catch(() => {});
 }
 
 async function syncMaximized() {

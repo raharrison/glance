@@ -19,9 +19,15 @@ const queues: Record<File, ReturnType<typeof serial>> = { settings: serial(), st
 export const isWindows = /Windows/.test(navigator.userAgent);
 export const pathKey = (p: string) => (isWindows ? p.toLowerCase() : p);
 
+type Loaded = { settings: Obj; state: Obj; warnings: string[] };
+
+/** Settings and state: handed over by the backend before the page's code runs (store.rs boot_script),
+ *  or, after a reload of the page (that copy is then out of date), asked for. */
 export async function loadStore() {
+  const injected = (window as unknown as { __GLANCE_STORE__?: Loaded }).__GLANCE_STORE__;
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   try {
-    const r = await invoke<{ settings: Obj; state: Obj; warnings: string[] }>("store_load");
+    const r = injected && nav?.type !== "reload" ? injected : await invoke<Loaded>("store_load");
     data.settings = r.settings;
     data.state = r.state;
     // shown once the page is up
@@ -29,7 +35,6 @@ export async function loadStore() {
   } catch (e) {
     setTimeout(() => toast(`Could not load settings: ${e}`, 8000), 500);
   }
-  await migrateLocalStorage();
 }
 
 /** The raw contents of a file; only settings.ts and the state accessors below use it. */
@@ -105,49 +110,4 @@ export const getState = <K extends keyof AppState>(k: K): AppState[K] => stateCh
 export function setState<K extends keyof AppState>(k: K, v: AppState[K]) {
   data.state[k] = v;
   saveSoon("state");
-}
-
-// ------------------------------------------------------------------ migration
-
-/**
- * Earlier versions kept everything in the webview's localStorage. Move it into the files,
- * without overwriting anything already there: the dev and release builds have separate
- * localStorage, so this can run once for each and both get merged in.
- */
-async function migrateLocalStorage() {
-  const ls = localStorage;
-  const keys = Object.keys(ls);
-  if (!keys.length) return;
-  const s = data.settings;
-  const put = (k: string, v: unknown) => { if (!(k in s) && v != null) { s[k] = v; saveSoon("settings"); } };
-  if (ls.wrap) put("editor.wordWrap", ls.wrap === "1");
-  if (ls.mdMode) put("markdown.defaultView", ls.mdMode === "source" ? "source" : "preview");
-  if (ls.editor) put("external.editor", ls.editor);
-  if (Number(ls.zoom)) put("window.zoom", Number(ls.zoom));
-
-  if (Number(ls.sidebarW) && getState("sidebarWidth") == null) setState("sidebarWidth", Number(ls.sidebarW));
-  let legacyRoots: string[] = [];
-  try { legacyRoots = stateCheck.recentRoots(JSON.parse(ls.recentRoots ?? "[]")); } catch { /* ignore */ }
-  if (ls.lastRoot) legacyRoots.push(ls.lastRoot);
-  const roots = getState("recentRoots");
-  const known = new Set(roots.map(pathKey));
-  for (const r of legacyRoots) {
-    if (known.has(pathKey(r))) continue;
-    known.add(pathKey(r));
-    roots.push(r);
-  }
-  if (roots.length > getState("recentRoots").length) setState("recentRoots", roots.slice(0, 10));
-
-  await Promise.all(keys.filter((k) => k.startsWith("session:")).map(async (k) => {
-    const root = k.slice("session:".length);
-    try {
-      const value = JSON.parse(ls[k]);
-      if (!(await invoke("session_load", { root }))) await invoke("session_save", { root, value: { ...value, root } });
-    } catch { /* corrupt or unreadable: drop it */ }
-  }));
-
-  for (const k of ["wrap", "mdMode", "editor", "zoom", "sidebarW", "recentRoots", "lastRoot", ...keys.filter((k) => k.startsWith("session:"))]) {
-    ls.removeItem(k);
-  }
-  await flushStore();
 }

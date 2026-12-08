@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "codeview",
+  "productName": "Glance",
   "version": "0.1.0",
-  "identifier": "local.codeview.viewer",
+  "identifier": "local.glance.viewer",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,10 +12,12 @@
   "app": {
     "windows": [
       {
-        "title": "codeview",
+        "title": "Glance",
         "width": 1280,
         "height": 820,
         "decorations": false,
+        "visible": false,
+        "create": false,
         "dragDropEnabled": true
       }
     ],

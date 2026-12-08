@@ -1,10 +1,10 @@
 [package]
-name = "codeview"
+name = "glance"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
-name = "codeview_lib"
+name = "glance_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]

@@ -9,9 +9,10 @@ import { tree } from "./sidebar";
 import { resetSearch } from "./search";
 import { refreshGit, resetGit } from "./gitstatus";
 import { paletteOpen, queryPalette } from "./palette";
-import { addRecentRoot, leaveRoot, removeRecentRoot, restoreSession } from "./session";
+import { addRecentRoot, leaveRoot, loadSession, removeRecentRoot, restoreSession } from "./session";
 import { $, basename, toast } from "./util";
 import { setWindowTitle } from "./titlebar";
+import { mark } from "./startup";
 
 let rootSeq = 0;
 
@@ -30,6 +31,7 @@ export async function setRoot(path: string): Promise<boolean> {
     return false;
   }
   if (seq !== rootSeq) return true; // another folder was opened meanwhile
+  mark("folder opened");
   leaveRoot();
   app.root = r;
   addRecentRoot(r);
@@ -41,9 +43,14 @@ export async function setRoot(path: string): Promise<boolean> {
   resetSearch();
   resetGit();
   activate(null, true, false);
+  // the saved session is read while the tree lists the folder
+  const saved = loadSession(r);
+  saved.catch(() => {}); // reported by restoreSession
   await tree.setRoot(r);
+  mark("tree listed");
   if (seq !== rootSeq) return true;
-  await restoreSession(r, () => seq === rootSeq);
+  await restoreSession(r, () => seq === rootSeq, saved);
+  mark("session restored");
   if (seq !== rootSeq) return true;
   refreshGit();
   return true;
@@ -76,6 +83,7 @@ export async function refreshProject() {
 }
 
 listen<{ count: number; ms: number }>("index-ready", ({ payload }) => {
+  mark("file index ready");
   app.indexReady = true;
   app.indexInfo = `${payload.count.toLocaleString()} files indexed in ${payload.ms} ms`;
   updateStatus();

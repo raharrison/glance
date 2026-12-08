@@ -2,11 +2,11 @@
 // recent folders, and the session (open tabs, expanded folders) restored when a folder is reopened.
 import { invoke } from "@tauri-apps/api/core";
 import { app, type Loc } from "./state";
-import { activate, applyLoc, captureLoc, lazyTab, needsLoad, openFile } from "./tabs";
+import { activate, applyLoc, captureLoc, lazyTab, needsLoad, openFile, preloadLanguage } from "./tabs";
 import { tree } from "./sidebar";
 import { getState, pathKey, setState } from "./store";
 import { setting } from "./settings";
-import { serial, toast } from "./util";
+import { basename, serial, toast } from "./util";
 
 const NAV_MAX = 50;
 const CLOSED_MAX = 20;
@@ -212,10 +212,19 @@ export function leaveRoot() {
  * Restore the saved session of `root` (just opened, tree listed). `current` says whether
  * `root` is still the folder being opened. Tabs read their files only when first shown.
  */
-export async function restoreSession(root: string, current: () => boolean) {
+/** Read the saved session of `root` (start it early: restoreSession takes the promise). The active
+ *  tab's highlighter starts loading as soon as the session is read. */
+export const loadSession = (root: string) =>
+  sessionQueue(() => invoke<Partial<Saved> | null>("session_load", { root })).then((s) => {
+    const active = Array.isArray(s?.tabs) ? s.tabs[finite(s.active) ?? -1] : undefined;
+    if (typeof active?.path === "string") preloadLanguage(basename(active.path));
+    return s;
+  });
+
+export async function restoreSession(root: string, current: () => boolean, saved = loadSession(root)) {
   let s: Partial<Saved> = {};
   try {
-    s = (await sessionQueue(() => invoke<Partial<Saved> | null>("session_load", { root }))) ?? {};
+    s = (await saved) ?? {};
   } catch (e) {
     toast(String(e)); // corrupt: the backend moved it aside
   }
