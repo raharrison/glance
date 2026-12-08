@@ -12,6 +12,7 @@ import { getState, pathKey, setState } from "./store";
 import { renderMain } from "./views";
 import { showMenu } from "./menu";
 import { UI } from "./icons";
+import { runCommand } from "./commands";
 import { $, basename, winPath } from "./util";
 
 export const tree = new FileTree(
@@ -57,6 +58,7 @@ const iconBtn = (id: string, svg: string, fn: () => void) => {
 };
 iconBtn("#btn-open", UI.folder, () => pickFolder());
 iconBtn("#btn-collapse", UI.collapse, () => tree.collapseAll());
+iconBtn("#btn-settings", UI.gear, () => runCommand("settings.open"));
 iconBtn("#btn-reveal", UI.reveal, () => { if (app.active) { tree.reveal(app.active.path); tree.focusTree(); } });
 iconBtn("#btn-refresh", UI.refresh, () => refreshProject());
 const ignBtn = iconBtn("#btn-ignored", UI.eyeOff, () => {

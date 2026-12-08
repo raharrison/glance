@@ -140,6 +140,7 @@ svg { display: block; }
   border-radius: 1px;
   background: var(--accent);
 }
+.side-settings { align-self: center; }
 .side-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 .section-head {
