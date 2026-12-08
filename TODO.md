@@ -8,13 +8,24 @@
 
 ## Navigation
 
-- [ ] "Open with Glance" in the Explorer right-click menu (registry entry / small installer script)
 - [ ] Bookmarks (toggle with `Ctrl+F2`, list in sidebar)
 
-## Settings and polish
+## Known limits (follow-ups)
 
-- [ ] Single-instance: opening a second folder reuses / adds to the running app
+- [ ] Large files (over 50 MB, paged): find in file (`Ctrl+F`) only searches the shown page (project search covers
+  the whole file); git markers and blame are off (git's line numbers are the whole file's)
+- [ ] Markdown / CSV / JSON files over 50 MB: the rendered view only shows the current page
+- [ ] KaTeX is held at 0.18 to share Mermaid's copy (one bundle instead of two); move up when Mermaid does
+
+## Release (last)
+
 - [ ] Installer (MSI / NSIS via `tauri build` bundling) and auto-update
+- [ ] "Open with Glance" in the Explorer right-click menu (registry entries, added by the installer)
+
+## Decided against
+
+- Single-instance (a second launch reusing the running window): it would take over the window you already have
+  open; separate launches stay separate windows
 
 ## Done
 
