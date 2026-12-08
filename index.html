@@ -33,9 +33,19 @@
               <button class="opt" id="opt-word" title="Match whole word"><u>ab</u></button>
               <button class="opt" id="opt-regex" title="Use regular expression">.*</button>
             </div>
+            <div class="search-field filter-field">
+              <input id="search-filter" placeholder="Files, e.g. *.rs, src/**, !tests/" spellcheck="false" autocomplete="off" />
+              <button class="opt" id="opt-ignored" title="Search ignored files too (.gitignore)"></button>
+            </div>
           </div>
           <div id="search-scope" class="hidden"></div>
-          <div id="search-status"></div>
+          <div id="search-bar">
+            <div id="search-status"></div>
+            <button class="icon-btn" id="search-history" title="Search history (Alt+Up / Alt+Down)"></button>
+            <button class="icon-btn" id="search-context" title="Show lines around each result"></button>
+            <button class="icon-btn" id="search-collapse" title="Collapse all"></button>
+            <button class="icon-btn" id="search-expand" title="Expand all"></button>
+          </div>
           <div id="search-results" tabindex="0"></div>
         </div>
         <div id="view-outline" class="side-view hidden">

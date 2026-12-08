@@ -1,27 +1,21 @@
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
-use grep_matcher::Matcher as _;
-use grep_regex::RegexMatcherBuilder;
-use grep_searcher::{sinks::Lossy, BinaryDetection, SearcherBuilder};
 use ignore::{WalkBuilder, WalkState};
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 mod external;
 mod git;
+mod search;
 mod store;
 mod watch;
 
 const MAX_TEXT_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 30 * 1024 * 1024;
-const MAX_SEARCH_LINES: usize = 10_000;
 
 #[derive(Default)]
 pub struct AppState {
@@ -268,297 +262,10 @@ async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
     Ok(FileContent::Text { content, size, lossy, encoding: "UTF-8" })
 }
 
-// ---------------------------------------------------------------- fuzzy find
-
-#[derive(Serialize)]
-struct FuzzyHit {
-    path: String,
-    indices: Vec<u32>,
-    /// One of the `recent` files passed in
-    recent: bool,
-}
-
-#[tauri::command]
-async fn fuzzy_find(
-    state: St<'_>,
-    query: String,
-    limit: usize,
-    recent: Option<Vec<String>>,
-) -> Result<Vec<FuzzyHit>, String> {
-    let index = read(&state.index).clone();
-    let recent = recent.unwrap_or_default();
-    let q = query.trim();
-    if q.is_empty() {
-        // recently opened files that still exist, newest first, then the rest of the index
-        let mut seen = HashSet::new();
-        let mut out: Vec<FuzzyHit> = recent
-            .iter()
-            .filter(|p| index.binary_search(p).is_ok() && seen.insert(p.as_str()))
-            .take(limit)
-            .map(|p| FuzzyHit { path: p.clone(), indices: vec![], recent: true })
-            .collect();
-        let rest = limit.saturating_sub(out.len());
-        out.extend(
-            index
-                .iter()
-                .filter(|p| !seen.contains(p.as_str()))
-                .take(rest)
-                .map(|p| FuzzyHit { path: p.clone(), indices: vec![], recent: false }),
-        );
-        return Ok(out);
-    }
-
-    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
-    let pattern = Pattern::parse(q, CaseMatching::Smart, Normalization::Smart);
-    // recently opened files (most recent first) get up to +25% on their score
-    let recent: HashMap<&str, u32> = recent
-        .iter()
-        .take(20)
-        .enumerate()
-        .map(|(r, p)| (p.as_str(), 20 - r as u32))
-        .collect();
-    let mut buf = Vec::new();
-    let mut scored: Vec<(u32, usize)> = Vec::new();
-    for (i, p) in index.iter().enumerate() {
-        if let Some(s) = pattern.score(Utf32Str::new(p, &mut buf), &mut matcher) {
-            let boost = recent.get(p.as_str()).map_or(0, |w| s * w / 80);
-            scored.push((s + boost, i));
-        }
-    }
-    scored.sort_unstable_by(|a, b| {
-        b.0.cmp(&a.0).then_with(|| index[a.1].len().cmp(&index[b.1].len()))
-    });
-    scored.truncate(limit);
-
-    let mut out = Vec::with_capacity(scored.len());
-    let mut idx = Vec::new();
-    for (_, i) in scored {
-        idx.clear();
-        pattern.indices(Utf32Str::new(&index[i], &mut buf), &mut matcher, &mut idx);
-        idx.sort_unstable();
-        idx.dedup();
-        let recent = recent.contains_key(index[i].as_str());
-        out.push(FuzzyHit { path: index[i].clone(), indices: idx.clone(), recent });
-    }
-    Ok(out)
-}
-
 /// Which of `paths` (absolute) are existing files. Used to drop vanished files from a restored session.
 #[tauri::command]
 async fn paths_exist(paths: Vec<String>) -> Vec<bool> {
     paths.iter().map(|p| Path::new(p).is_file()).collect()
-}
-
-// ---------------------------------------------------------------- content search
-
-#[derive(Serialize, Clone)]
-struct SearchMatch {
-    path: String,
-    line: u64,
-    /// Snippet of the line (possibly clipped around the first match)
-    text: String,
-    clipped: bool,
-    /// Match ranges within `text`, UTF-16 offsets
-    ranges: Vec<(u32, u32)>,
-    /// First match within the full line, UTF-16 offsets (for jumping)
-    col: (u32, u32),
-}
-
-#[derive(Serialize, Clone)]
-struct SearchBatch {
-    id: u64,
-    matches: Vec<SearchMatch>,
-}
-
-#[derive(Serialize, Clone)]
-struct SearchDone {
-    id: u64,
-    total: usize,
-    files: usize,
-    truncated: bool,
-    ms: u64,
-}
-
-fn u16len(s: &str) -> u32 {
-    s.encode_utf16().count() as u32
-}
-
-/// UTF-16 length of `line[a..b]`, tolerating offsets that are not on char boundaries.
-fn u16span(line: &str, a: usize, b: usize) -> u32 {
-    let mut a = a.min(line.len());
-    while !line.is_char_boundary(a) {
-        a -= 1;
-    }
-    let mut b = b.clamp(a, line.len());
-    while !line.is_char_boundary(b) {
-        b += 1;
-    }
-    u16len(&line[a..b])
-}
-
-fn make_match(path: &str, lnum: u64, line: &str, byte_ranges: &[(usize, usize)]) -> SearchMatch {
-    let (f0, f1) = byte_ranges[0];
-    let mut ws = if f0 > 120 { f0 - 100 } else { 0 };
-    while !line.is_char_boundary(ws) {
-        ws -= 1;
-    }
-    let mut we = (ws + 600).min(line.len());
-    while !line.is_char_boundary(we) {
-        we -= 1;
-    }
-    let ranges = byte_ranges
-        .iter()
-        .filter(|(a, _)| *a >= ws && *a < we.max(ws + 1))
-        .map(|&(a, b)| {
-            let a = a.min(we);
-            let b = b.min(we);
-            (u16span(line, ws, a), u16span(line, ws, b))
-        })
-        .collect();
-    SearchMatch {
-        path: path.to_owned(),
-        line: lnum,
-        text: line[ws..we].to_owned(),
-        clipped: ws > 0,
-        ranges,
-        col: (u16span(line, 0, f0), u16span(line, 0, f1)),
-    }
-}
-
-/// Stops every search with an id below `id`.
-#[tauri::command]
-fn cancel_search(state: St<'_>, id: u64) {
-    state.search_gen.fetch_max(id, SeqCst);
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SearchOpts {
-    query: String,
-    regex: bool,
-    case_sensitive: bool,
-    whole_word: bool,
-    /// Limit the search to this folder (absolute path inside the root)
-    dir: Option<String>,
-}
-
-/// Starts a search and streams "search-results" / "search-done" events tagged with `id`.
-/// Ids must increase; a newer search (or `cancel_search`) stops older ones.
-#[tauri::command]
-async fn search(app: AppHandle, state: St<'_>, id: u64, opts: SearchOpts) -> Result<(), String> {
-    // async commands can run out of order: never let an older search displace a newer one
-    if state.search_gen.fetch_max(id, SeqCst) > id {
-        return Ok(());
-    }
-    let root = read(&state.root).clone().ok_or("No folder open")?;
-    let search_root = opts.dir.map(PathBuf::from).unwrap_or_else(|| root.clone());
-    let matcher = RegexMatcherBuilder::new()
-        .case_insensitive(!opts.case_sensitive)
-        .fixed_strings(!opts.regex)
-        .word(opts.whole_word)
-        .line_terminator(Some(b'\n'))
-        .build(&opts.query)
-        .map_err(|e| e.to_string())?;
-    let st = state.inner().clone();
-
-    std::thread::spawn(move || {
-        let start = Instant::now();
-        let (tx, rx) = mpsc::channel::<SearchMatch>();
-        let total = Arc::new(AtomicUsize::new(0));
-        let truncated = Arc::new(AtomicBool::new(false));
-
-        // Batches matches into events so the UI isn't flooded
-        let app_em = app.clone();
-        let emitter = std::thread::spawn(move || {
-            let mut files = HashSet::new();
-            let mut batch = Vec::new();
-            let mut last = Instant::now();
-            loop {
-                let disconnected = match rx.recv_timeout(Duration::from_millis(40)) {
-                    Ok(m) => {
-                        files.insert(m.path.clone());
-                        batch.push(m);
-                        false
-                    }
-                    Err(RecvTimeoutError::Timeout) => false,
-                    Err(RecvTimeoutError::Disconnected) => true,
-                };
-                if !batch.is_empty()
-                    && (disconnected || batch.len() >= 500 || last.elapsed() >= Duration::from_millis(60))
-                {
-                    let _ = app_em.emit("search-results", SearchBatch { id, matches: std::mem::take(&mut batch) });
-                    last = Instant::now();
-                }
-                if disconnected {
-                    break;
-                }
-            }
-            files.len()
-        });
-
-        walker(&search_root, false).build_parallel().run(|| {
-            let tx = tx.clone();
-            let matcher = matcher.clone();
-            let st = st.clone();
-            let total = total.clone();
-            let truncated = truncated.clone();
-            let root = root.clone();
-            let mut searcher = SearcherBuilder::new()
-                .binary_detection(BinaryDetection::quit(0))
-                .line_number(true)
-                .build();
-            Box::new(move |r| {
-                if st.search_gen.load(SeqCst) != id {
-                    return WalkState::Quit;
-                }
-                let Ok(e) = r else { return WalkState::Continue };
-                if !e.file_type().is_some_and(|t| t.is_file()) {
-                    return WalkState::Continue;
-                }
-                let rel = norm(e.path().strip_prefix(&root).unwrap_or(e.path()));
-                let mut stop = false;
-                let _ = searcher.search_path(
-                    &matcher,
-                    e.path(),
-                    Lossy(|lnum, line| {
-                        if st.search_gen.load(SeqCst) != id {
-                            stop = true;
-                            return Ok(false);
-                        }
-                        if total.fetch_add(1, SeqCst) >= MAX_SEARCH_LINES {
-                            truncated.store(true, SeqCst);
-                            stop = true;
-                            return Ok(false);
-                        }
-                        let line = line.trim_end_matches(['\r', '\n']);
-                        let mut ranges = Vec::new();
-                        let _ = matcher.find_iter(line.as_bytes(), |m| {
-                            ranges.push((m.start(), m.end()));
-                            ranges.len() < 50
-                        });
-                        if !ranges.is_empty() {
-                            let _ = tx.send(make_match(&rel, lnum, line, &ranges));
-                        }
-                        Ok(true)
-                    }),
-                );
-                if stop { WalkState::Quit } else { WalkState::Continue }
-            })
-        });
-        drop(tx);
-        let files = emitter.join().unwrap_or(0);
-        let _ = app.emit(
-            "search-done",
-            SearchDone {
-                id,
-                total: total.load(SeqCst).min(MAX_SEARCH_LINES),
-                files,
-                truncated: truncated.load(SeqCst),
-                ms: start.elapsed().as_millis() as u64,
-            },
-        );
-    });
-    Ok(())
 }
 
 // ---------------------------------------------------------------- app
@@ -596,10 +303,10 @@ pub fn run() {
             open_root,
             list_dir,
             read_file,
-            fuzzy_find,
+            search::fuzzy_find,
             paths_exist,
-            search,
-            cancel_search,
+            search::search,
+            search::cancel_search,
             git::git_status,
             git::git_diff,
             external::detect_editors,

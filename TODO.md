@@ -26,14 +26,6 @@
 - [ ] Log file mode: tail -f style follow for growing files
 - [ ] Better large-file handling: stream / page files bigger than 50 MB instead of refusing
 
-## Search
-
-- [ ] Include / exclude glob filters (`*.rs`, `!tests/`)
-- [ ] Search history in the search box
-- [ ] Show context lines around results, collapse/expand all
-- [ ] Search inside ignored files toggle
-- [ ] Fuzzy file finder: match on path segments
-
 ## Git
 
 - [ ] Inline blame for the current line
@@ -49,6 +41,8 @@
 
 ## Done
 
+- [x] Search: file filters (`*.rs, src/**, !tests/`), search ignored files, context lines, collapse / expand all,
+  history (Alt+Up / Alt+Down and a menu); `Ctrl+P` matches `a/b` queries segment by segment
 - [x] Drag tabs to reorder them (Escape cancels); middle-click a file in the tree to open it in its own tab
 - [x] Command registry: every action registered once (id, title, keys); keys, menus and the palette share it
 - [x] Command palette (`Ctrl+Shift+P` / `F1`, or `>` in `Ctrl+P`), recently used commands first

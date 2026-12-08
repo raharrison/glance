@@ -110,6 +110,11 @@ export const schema = {
     title: "Open markdown files in",
     description: "How markdown files open. Switching a file with Ctrl+Shift+V also changes this.",
   }),
+  "search.contextLines": num(2, 1, 5, 1, {
+    section: "Search",
+    title: "Context lines",
+    description: "Lines shown before and after each search result when context is turned on in the search panel.",
+  }),
   "external.editor": str("", {
     section: "Open in Editor",
     title: "Editor",

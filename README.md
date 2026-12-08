@@ -37,13 +37,14 @@ current settings and does not write to it.
 
 | Key | Action |
 |---|---|
-| Ctrl+P | Go to file (fuzzy, recently opened files first). `name:42` jumps to line 42 |
+| Ctrl+P | Go to file (fuzzy, recently opened files first). `name:42` jumps to line 42; `src/ta` matches folder and file name parts in order |
 | Ctrl+, | Settings (or "Open Settings File (JSON)" in the command palette to edit settings.json) |
 | Ctrl+Shift+P / F1 | Command palette: every command with its key, recently used first (or type `>` in Ctrl+P) |
 | Alt+Left / Alt+Right | Go back / forward (also mouse buttons 4 / 5) |
 | Ctrl+Shift+T | Reopen closed tab |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
-| Ctrl+Shift+F | Search in files (ripgrep engine). Uses the selection if any |
+| Ctrl+Shift+F | Search in files (ripgrep engine). Uses the selection if any. The second box filters files (`*.rs, src/**, !tests/`; `!` leaves out); the eye searches ignored files too |
+| Alt+Up / Alt+Down | In the search box: older / newer searches (also the history button) |
 | Ctrl+Shift+E | File tree |
 | Ctrl+F / Ctrl+G | Find in file / go to line |
 | Ctrl+W, Ctrl+Tab | Close tab, cycle tabs |
@@ -67,7 +68,8 @@ File icons: [material-icon-theme](https://github.com/material-extensions/vscode-
 
 ## Layout
 
-- `src-tauri/src/lib.rs`: backend. Tree listing, file index, fuzzy find (nucleo), search (grep crates), file reading.
+- `src-tauri/src/lib.rs`: backend. Tree listing, file index, file reading. `search.rs`: fuzzy find (nucleo) and
+  content search (grep crates, file filters, context lines), with unit tests (`cargo test`).
   `watch.rs` (live reload), `git.rs` (status + diff hunks), `external.rs` (editors, terminal),
   `store.rs` (settings, state and session files; saving before the window closes).
 - `src/app.ts`: live reload events, drag and drop, boot. `src/commands.ts` (command registry, key dispatch),
