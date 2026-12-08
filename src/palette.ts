@@ -11,6 +11,8 @@ import { fileIcon, iconImg } from "./icons";
 import { $, basename, el } from "./util";
 
 type FuzzyHit = { path: string; indices: number[]; recent: boolean };
+/** A place to pick (go to definition): root-relative path, line, name columns and the line's text */
+export type PaletteLoc = { path: string; line: number; c0: number; c1: number; text: string };
 
 const pal = $("#palette");
 const palInput = $<HTMLInputElement>("#palette-input");
@@ -18,12 +20,17 @@ const palList = $("#palette-list");
 let palSeq = 0;
 let palSel = 0;
 let palHits: FuzzyHit[] = [];
-let palMode: "file" | "symbol" | "command" = "file";
+let palMode: "file" | "symbol" | "command" | "location" = "file";
 let palSyms: { sym: Sym; idx: number[] }[] = [];
 let palCmds: { cmd: Command; idx: number[]; recent: boolean }[] = [];
+/** Location mode: every place offered, and those matching the query */
+let palLocAll: PaletteLoc[] = [];
+let palLocs: { loc: PaletteLoc; idx: number[] }[] = [];
+const defaultPlaceholder = palInput.placeholder;
 /** Where the cursor was when symbol mode started: Escape goes back there, a pick records it in the history */
 let palOrigin: Loc | null = null;
-const palCount = () => (palMode === "file" ? palHits.length : palMode === "symbol" ? palSyms.length : palCmds.length);
+const palCount = () =>
+  palMode === "file" ? palHits.length : palMode === "symbol" ? palSyms.length : palMode === "location" ? palLocs.length : palCmds.length;
 // the newest query; Enter waits for it so a fast "type + Enter" picks from the right list
 let palPending: Promise<void> = Promise.resolve();
 const requery = () => { palPending = queryPalette(); };
@@ -37,6 +44,19 @@ export function openPalette(prefix = "") {
   palOrigin = null; // a palette closed by losing focus leaves a stale one
   palMode = "file";
   palInput.value = prefix;
+  palInput.placeholder = defaultPlaceholder;
+  palInput.focus();
+  requery();
+}
+
+/** A list of places to pick from (filtered by path as you type); `title` shows in the empty input. */
+export function openLocations(title: string, locs: PaletteLoc[]) {
+  pal.classList.remove("hidden");
+  palOrigin = null;
+  palMode = "location";
+  palLocAll = locs;
+  palInput.value = "";
+  palInput.placeholder = title;
   palInput.focus();
   requery();
 }
@@ -81,6 +101,17 @@ function parsePaletteQuery() {
 }
 
 export async function queryPalette() {
+  if (palMode === "location") {
+    palSeq++;
+    const q = palInput.value.trim();
+    palLocs = palLocAll
+      .map((loc) => ({ loc, m: fuzzyMatch(q, loc.path) }))
+      .filter((x): x is { loc: PaletteLoc; m: { score: number; idx: number[] } } => !!x.m)
+      .map((x) => ({ loc: x.loc, idx: x.m.idx }));
+    palSel = 0;
+    renderPalette();
+    return;
+  }
   if (palInput.value.startsWith(">")) {
     palSeq++;
     if (palMode === "symbol") restoreOrigin();
@@ -155,6 +186,35 @@ function renderPalette() {
     });
     return;
   }
+  if (palMode === "location") {
+    if (!palLocs.length) {
+      palList.append(el("div", "pal-empty", "No matching places"));
+      return;
+    }
+    palLocs.forEach(({ loc, idx }, i) => {
+      const chars = Array.from(loc.path);
+      const nameStart = Array.from(loc.path.slice(0, loc.path.lastIndexOf("/") + 1)).length;
+      const set = new Set(idx);
+      const row = el("div", "pal-item" + (i === palSel ? " sel" : ""));
+      const name = el("span", "pal-name");
+      appendHighlighted(name, chars, nameStart, chars.length, set);
+      name.append(el("span", "pal-line", `:${loc.line}`));
+      const dir = el("span", "pal-dir");
+      appendHighlighted(dir, chars, 0, Math.max(0, nameStart - 1), set);
+      const code = el("span", "pal-code");
+      // the line with the name picked out
+      const t = loc.text.trimStart();
+      const lead = loc.text.length - t.length;
+      const a = Math.max(0, loc.c0 - lead);
+      const b = Math.max(a, loc.c1 - lead);
+      code.append(t.slice(0, a), el("b", undefined, t.slice(a, b)), t.slice(b));
+      row.append(iconImg(fileIcon(basename(loc.path))), name, code, dir);
+      row.title = `${loc.path}:${loc.line}`;
+      row.onmousedown = (e) => { e.preventDefault(); choosePalette(i); };
+      palList.append(row);
+    });
+    return;
+  }
   if (palMode === "symbol") {
     if (!palSyms.length) {
       palList.append(el("div", "pal-empty", app.active?.state ? "No matching symbols" : "Open a file to see its symbols"));
@@ -196,6 +256,12 @@ function choosePalette(i: number) {
     const c = palCmds[i]?.cmd;
     closePalette();
     if (c) { noteUsed(c.id); runCommand(c.id); }
+    return;
+  }
+  if (palMode === "location") {
+    const l = palLocs[i]?.loc;
+    closePalette();
+    if (l && app.root) openFile(joinRoot(l.path), { line: l.line, c0: l.c0, c1: l.c1 });
     return;
   }
   if (palMode === "symbol") {

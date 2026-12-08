@@ -1,16 +1,17 @@
-// The main content area (editor / markdown / image and other placeholders / welcome),
+// The main content area (editor / rendered view / image and other placeholders / welcome),
 // breadcrumbs and the status bar.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorView } from "@codemirror/view";
 import { app, relPath, type Tab } from "./state";
-import { isShown, setWrap, showState, view, wrapOn } from "./editor";
-import { isExternal, renderMarkdown, resolvePath, scrollToAnchor } from "./markdown";
+import { isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
+import { isExternal, resolvePath, scrollToAnchor } from "./markdown";
+import { MODE_SETTING, PREVIEW_LABEL, renderRich } from "./rich";
 import { activate, forceLoad, openFile } from "./tabs";
 import { revealInTree } from "./sidebar";
 import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./editors";
 import { openRecentRoot, pickFolder } from "./project";
-import { recentRoots, removeRecentRoot } from "./session";
+import { recentRoots, recordNav, removeRecentRoot } from "./session";
 import { onSetting, setSetting } from "./settings";
 import { keyParts, shortcut } from "./commands";
 import { pathKey } from "./store";
@@ -21,7 +22,7 @@ import { commitTitle, shortSha } from "./git";
 import { $, basename, el, fmtSize, winPath } from "./util";
 
 const editorEl = $("#editor");
-const mdEl = $("#md-view");
+const richEl = $("#rich-view");
 const altEl = $("#alt-view");
 const welcomeEl = $("#welcome");
 
@@ -35,19 +36,31 @@ function saveEditor() {
   }
 }
 
-export function saveMdScroll(t: Tab) {
-  if (app.shownMd === t) t.md!.scroll = mdEl.scrollTop;
+/** Stops the rendering and listeners of what the rich view shows */
+let richAbort: AbortController | null = null;
+/** The rich view has finished rendering (its scroll position means something) */
+let richReady = false;
+
+export function saveRichScroll(t: Tab) {
+  if (app.shownRich === t && richReady) t.rich!.scroll = richEl.scrollTop;
+}
+
+function clearRich() {
+  richAbort?.abort();
+  richAbort = null;
+  richReady = false;
+  richEl.replaceChildren();
 }
 
 export function renderMain(restore = true) {
   const t = app.active;
-  const mode = !t ? "none" : t.state ? (t.md?.mode === "preview" ? "md" : "editor") : "alt";
+  const mode = !t ? "none" : t.state ? (t.rich?.mode === "preview" ? "rich" : "editor") : "alt";
 
-  if (app.shownMd && (mode !== "md" || app.shownMd !== t)) {
-    saveMdScroll(app.shownMd);
-    app.shownMd = null;
+  if (app.shownRich && (mode !== "rich" || app.shownRich !== t)) {
+    saveRichScroll(app.shownRich);
+    app.shownRich = null;
   }
-  if (mode !== "md") mdEl.replaceChildren();
+  if (mode !== "rich") clearRich();
   // the editor only holds a tab while it is visible: its scroll position can't be read once hidden
   if (app.shownTab && (mode !== "editor" || app.shownTab !== t)) {
     saveEditor();
@@ -56,16 +69,30 @@ export function renderMain(restore = true) {
 
   welcomeEl.classList.toggle("hidden", mode !== "none");
   editorEl.classList.toggle("hidden", mode !== "editor");
-  mdEl.classList.toggle("hidden", mode !== "md");
+  richEl.classList.toggle("hidden", mode !== "rich");
   altEl.classList.toggle("hidden", mode !== "alt");
 
   if (mode === "none") return renderWelcome();
   if (mode === "alt") return renderAlt(t!);
-  if (mode === "md") {
-    if (app.shownMd !== t) {
-      renderMarkdown(mdEl, t!.state!.doc.toString(), t!.path, app.root);
-      app.shownMd = t;
-      mdEl.scrollTop = restore ? t!.md!.scroll : 0;
+  if (mode === "rich") {
+    if (app.shownRich !== t) {
+      const tab = t!;
+      clearRich();
+      const ctrl = (richAbort = new AbortController());
+      app.shownRich = tab;
+      const rich = tab.rich!;
+      const scroll = restore ? rich.scroll : 0;
+      const ctx = { signal: ctrl.signal, memo: (rich.memo ??= {}), showSource: (line: number) => showSourceAt(tab, line) };
+      renderRich(richEl, tab, tab.state!.doc.toString(), app.root, ctx)
+        .catch((e) => {
+          if (ctrl.signal.aborted) return;
+          richEl.replaceChildren(el("div", "rich-error", `Could not show this file: ${e}`));
+        })
+        .then(() => {
+          if (ctrl.signal.aborted) return;
+          richReady = true;
+          richEl.scrollTop = scroll;
+        });
     }
     return;
   }
@@ -77,20 +104,29 @@ export function renderMain(restore = true) {
   }
 }
 
-/** Show a markdown tab as preview or source; `remember` makes it the default for files opened next. */
-export function setMdMode(t: Tab, mode: "preview" | "source", remember = true) {
-  if (!t.md || t.md.mode === mode) return;
-  saveMdScroll(t);
-  t.md.mode = mode;
-  if (remember) setSetting("markdown.defaultView", mode);
+/** Show a tab's rendered view or its source; `remember` makes it the default for files of its kind. */
+export function setRichMode(t: Tab, mode: "preview" | "source", remember = true) {
+  if (!t.rich || t.rich.mode === mode) return;
+  saveRichScroll(t);
+  t.rich.mode = mode;
+  if (remember) setSetting(MODE_SETTING[t.rich.kind], mode);
   if (app.active !== t) return;
   activate(t);
   if (mode === "source") view.focus();
-  else mdEl.focus();
+  else richEl.focus();
+}
+
+/** Leave the rendered view of the active tab for its source at `line`; Back returns to the rendered view.
+ *  (Not openFile: that would open the working file in place of a version from git.) */
+function showSourceAt(t: Tab, line: number) {
+  if (app.active !== t) return;
+  recordNav();
+  setRichMode(t, "source", false);
+  if (isShown(t)) jumpTo(line);
 }
 
 export function showAnchor(t: Tab, anchor: string) {
-  if (app.shownMd === t) scrollToAnchor(mdEl, anchor);
+  if (app.shownRich === t) scrollToAnchor(richEl, anchor);
 }
 
 // links inside the markdown preview
@@ -99,7 +135,7 @@ function linkTarget(e: MouseEvent) {
   if (a) e.preventDefault(); // never let the webview navigate or open a window
   return a?.getAttribute("href");
 }
-mdEl.addEventListener("click", (e) => {
+richEl.addEventListener("click", (e) => {
   const href = linkTarget(e);
   const t = app.active;
   if (!href || !t) return;
@@ -111,7 +147,7 @@ mdEl.addEventListener("click", (e) => {
   const [p, anchor] = href.split("#");
   openFile(resolvePath(t.path, p, app.root), { anchor, pin: !t.preview });
 });
-mdEl.addEventListener("auxclick", (e) => { linkTarget(e); });
+richEl.addEventListener("auxclick", (e) => { linkTarget(e); });
 
 function renderAlt(t: Tab) {
   altEl.replaceChildren();
@@ -166,7 +202,7 @@ function renderWelcome() {
     ["Find in File", ["editor.find"]],
     ["Go to Line", ["file.gotoLine"]],
     ["Next Search Result", ["search.next"]],
-    ["Toggle Markdown Preview", ["markdown.toggle"]],
+    ["Toggle Preview / Source", ["view.togglePreview"]],
     ["Focus File Tree", ["view.files"]],
     ["Toggle Sidebar", ["view.toggleSidebar"]],
     ["Settings", ["settings.open"]],
@@ -238,12 +274,12 @@ export function renderCrumbs() {
   });
 
   crumbActions.replaceChildren();
-  if (t.md && t.state) {
+  if (t.rich && t.state) {
     const seg = el("div", "segmented");
     for (const mode of ["preview", "source"] as const) {
-      const b = el("button", t.md.mode === mode ? "on" : "", mode === "preview" ? "Preview" : "Source");
+      const b = el("button", t.rich.mode === mode ? "on" : "", mode === "preview" ? PREVIEW_LABEL[t.rich.kind] : "Source");
       b.title = "Toggle preview / source (Ctrl+Shift+V)";
-      b.onclick = () => setMdMode(t, mode);
+      b.onclick = () => setRichMode(t, mode);
       seg.append(b);
     }
     crumbActions.append(seg);

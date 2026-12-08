@@ -23,7 +23,8 @@
     "@tauri-apps/plugin-opener": "^2.7.3",
     "dompurify": "^3.5.1",
     "marked": "^18.4.0",
-    "material-icon-theme": "^5.41.0"
+    "material-icon-theme": "^5.41.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

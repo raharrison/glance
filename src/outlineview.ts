@@ -3,6 +3,7 @@ import { app } from "./state";
 import { isShown, jumpTo, liveState, view } from "./editor";
 import { extractSymbols, KIND_LABEL, type Sym } from "./outline";
 import { recordNav } from "./session";
+import { setRichMode } from "./views";
 import { $, el } from "./util";
 
 const symCache = new WeakMap<object, Sym[]>();
@@ -18,7 +19,7 @@ export function currentSymbols(): Sym[] {
   if (!t || !st) return [];
   let syms = symCache.get(st.doc);
   if (!syms) {
-    syms = extractSymbols(st, !!t.md);
+    syms = extractSymbols(st, t.rich?.kind === "markdown");
     symCache.set(st.doc, syms);
   }
   return syms;
@@ -29,9 +30,10 @@ export function gotoSymbol(s: Sym, record = true) {
   const t = app.active;
   if (!t?.state) return;
   if (record) recordNav();
-  if (app.shownMd === t) {
+  if (app.shownRich === t && t.rich?.kind !== "markdown") setRichMode(t, "source", false);
+  if (app.shownRich === t) {
     const i = currentSymbols().filter((x) => x.kind === "heading").indexOf(s);
-    $("#md-view").querySelectorAll("h1, h2, h3, h4, h5, h6")[i]?.scrollIntoView({ block: "start" });
+    $("#rich-view").querySelectorAll("h1, h2, h3, h4, h5, h6")[i]?.scrollIntoView({ block: "start" });
     return;
   }
   if (!isShown(t)) return;

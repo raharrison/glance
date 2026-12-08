@@ -4,7 +4,7 @@ import { command } from "./commands";
 import { app, relPath } from "./state";
 import { isShown, view } from "./editor";
 import { closeTab, closeTabs, cycleTab, keepOpen } from "./tabs";
-import { setMdMode, toggleWrap } from "./views";
+import { setRichMode, toggleWrap } from "./views";
 import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
 import { focusSearch, nextResult } from "./search";
 import { openPalette } from "./palette";
@@ -20,6 +20,7 @@ import { startupTimings } from "./startup";
 import { gotoChange, inRepo, toggleDiff } from "./gitstatus";
 import { openChange } from "./gitview";
 import { openFile } from "./tabs";
+import { goToDefinition } from "./definition";
 
 const hasTab = () => !!app.active;
 const hasRoot = () => !!app.root;
@@ -32,12 +33,16 @@ command({ id: "palette.commands", title: "Show All Commands", keys: ["Ctrl+Shift
 command({ id: "file.gotoSymbol", category: "Go", title: "Go to Symbol in File…", keys: ["Ctrl+Shift+O"], run: () => openPalette("@") });
 command({
   id: "file.gotoLine", category: "Go", title: "Go to Line…", keys: ["Ctrl+G"],
-  when: () => editorShown() || app.active?.md?.mode === "preview",
+  when: () => editorShown() || app.active?.rich?.mode === "preview",
   run: () => {
     const t = app.active!;
-    if (t.md?.mode === "preview") setMdMode(t, "source");
+    if (t.rich?.mode === "preview") setRichMode(t, "source", false);
     gotoLine(view);
   },
+});
+command({
+  id: "editor.gotoDefinition", category: "Go", title: "Go to Definition", keys: ["F12"], when: () => editorShown() && hasRoot(),
+  run: () => goToDefinition(),
 });
 command({ id: "nav.back", category: "Go", title: "Back", keys: ["Alt+Left"], run: () => navigate(-1) });
 command({ id: "nav.forward", category: "Go", title: "Forward", keys: ["Alt+Right"], run: () => navigate(1) });
@@ -98,7 +103,7 @@ command({
     // text boxes outside the editor (sidebar search, palette, settings) keep the key
     if (document.activeElement?.closest("input, select, textarea") && !document.activeElement.closest(".cm-editor")) return false;
     const t = app.active!;
-    if (t.md?.mode === "preview") setMdMode(t, "source");
+    if (t.rich?.mode === "preview") setRichMode(t, "source", false);
     if (!isShown(t)) return;
     view.focus();
     openSearchPanel(view);
@@ -120,9 +125,9 @@ command({ id: "view.toggleLineNumbers", category: "View", title: "Toggle Line Nu
 command({ id: "view.toggleIndentGuides", category: "View", title: "Toggle Indent Guides", run: toggle("editor.indentGuides") });
 command({ id: "view.toggleWhitespace", category: "View", title: "Toggle Whitespace", run: toggle("editor.renderWhitespace") });
 command({
-  id: "markdown.toggle", category: "View", title: "Toggle Markdown Preview", keys: ["Ctrl+Shift+V"],
-  when: () => !!app.active?.md,
-  run: () => { const t = app.active!; setMdMode(t, t.md!.mode === "preview" ? "source" : "preview"); },
+  id: "view.togglePreview", category: "View", title: "Toggle Preview / Source", keys: ["Ctrl+Shift+V"],
+  when: () => !!app.active?.rich,
+  run: () => { const t = app.active!; setRichMode(t, t.rich!.mode === "preview" ? "source" : "preview"); },
 });
 // Ctrl+Shift+= types "+", and so does the numpad key
 command({ id: "view.zoomIn", category: "View", title: "Zoom In", keys: ["Ctrl+=", "Ctrl+Shift++", "Ctrl++"], run: () => zoom(1) });

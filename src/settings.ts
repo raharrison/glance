@@ -111,9 +111,19 @@ export const schema = {
       + "Double-click a file or tab to keep it. Turn off to always open a regular tab.",
   }),
   "markdown.defaultView": choice([{ value: "preview", label: "Preview" }, { value: "source", label: "Source" }], "preview", {
-    section: "Markdown",
+    section: "Viewers",
     title: "Open markdown files in",
     description: "How markdown files open. Switching a file with Ctrl+Shift+V also changes this.",
+  }),
+  "tree.defaultView": choice([{ value: "preview", label: "Tree" }, { value: "source", label: "Source" }], "source", {
+    section: "Viewers",
+    title: "Open JSON and YAML files in",
+    description: "How JSON, JSONC and YAML files open: a collapsible tree or the source. Switching a file with Ctrl+Shift+V also changes this.",
+  }),
+  "table.defaultView": choice([{ value: "preview", label: "Table" }, { value: "source", label: "Source" }], "preview", {
+    section: "Viewers",
+    title: "Open CSV and TSV files in",
+    description: "How CSV and TSV files open: a table or the source. Switching a file with Ctrl+Shift+V also changes this.",
   }),
   "search.contextLines": num(2, 1, 5, 1, {
     section: "Search",

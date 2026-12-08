@@ -1383,6 +1383,7 @@ dependencies = [
  "ignore",
  "notify",
  "nucleo-matcher",
+ "regex",
  "serde",
  "serde_json",
  "tauri",

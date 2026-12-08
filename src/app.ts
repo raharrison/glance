@@ -26,7 +26,7 @@ onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleSave();
 
 // cursor and scroll positions are part of the saved session
 view.scrollDOM.addEventListener("scroll", () => scheduleSave(), { passive: true });
-$("#md-view").addEventListener("scroll", () => scheduleSave(), { passive: true });
+$("#rich-view").addEventListener("scroll", () => scheduleSave(), { passive: true });
 
 // the backend holds the window open until everything is saved (or a short timeout passes)
 listen("close-requested", async () => {
@@ -42,7 +42,7 @@ window.addEventListener("contextmenu", (e) => {
   const target = e.target as HTMLElement;
   if (target.closest("input")) return;
   e.preventDefault();
-  if (target.closest(".cm-content, .cm-gutters, #md-view")) contentMenu(e.clientX, e.clientY);
+  if (target.closest(".cm-content, .cm-gutters, #rich-view")) contentMenu(e.clientX, e.clientY);
 });
 
 // mouse back / forward buttons; preventDefault keeps the webview from navigating its own history

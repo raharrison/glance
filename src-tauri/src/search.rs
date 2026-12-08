@@ -213,7 +213,7 @@ fn u16len(s: &str) -> u32 {
 }
 
 /// UTF-16 length of `line[a..b]`, tolerating offsets that are not on char boundaries.
-fn u16span(line: &str, a: usize, b: usize) -> u32 {
+pub(crate) fn u16span(line: &str, a: usize, b: usize) -> u32 {
     let mut a = a.min(line.len());
     while !line.is_char_boundary(a) {
         a -= 1;

@@ -1,6 +1,7 @@
 // Right-click menus of the tree, the tabs and the content area.
 import { app, relPath, type Tab } from "./state";
 import { cursorPos, isShown, view } from "./editor";
+import { goToDefinition } from "./definition";
 import { activate, closeTab, closeTabs, keepOpen, openFile } from "./tabs";
 import { revealInTree, tree } from "./sidebar";
 import { searchFor, searchInFolder } from "./search";
@@ -86,7 +87,12 @@ export function contentMenu(x: number, y: number) {
     { label: "Copy", shortcut: "Ctrl+C", disabled: !sel, action: () => copyText(sel, "selection") },
     { label: "Find in Files", shortcut: shortcut("search.focus"), disabled: !sel || sel.includes("\n"), action: () => searchFor(sel) },
   ];
-  if (inEditor) items.push(cmd("file.gotoSymbol", "Go to Symbol…"));
+  if (inEditor) {
+    // the name right-clicked on, not the one at the cursor
+    const pos = view.posAtCoords({ x, y });
+    const def = cmd("editor.gotoDefinition");
+    items.push("sep", { ...def, action: () => goToDefinition(pos ?? undefined) }, cmd("file.gotoSymbol", "Go to Symbol…"));
+  }
   if (inRepo()) {
     items.push("sep");
     if (t.rev) items.push(cmd("git.openWorkingFile"));

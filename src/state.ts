@@ -3,6 +3,10 @@ import type { EditorState } from "@codemirror/state";
 import type { SearchQuery } from "@codemirror/search";
 import type { Hunk } from "./gitgutter";
 import type { Commit } from "./git";
+import type { RichMemo } from "./rich";
+
+/** Kinds of rendered views: markdown preview, JSON / YAML tree, CSV / TSV table */
+export type RichKind = "markdown" | "tree" | "table";
 
 export type FileContent =
   | { kind: "text"; content: string; size: number; lossy: boolean; encoding: string }
@@ -18,6 +22,8 @@ export type Loc = {
   col?: number;
   /** First visible line */
   top?: number;
+  /** Rendered view or source, and the rendered view's scroll position, of a file that has one
+   *  (`md` from when only markdown had one: saved sessions use these names) */
   md?: "preview" | "source";
   mdScroll?: number;
 };
@@ -32,7 +38,8 @@ export type Tab = {
   state?: EditorState;
   topPos?: number;
   lang?: string;
-  md?: { mode: "preview" | "source"; scroll: number };
+  /** Files with a rendered view (markdown, JSON / YAML tree, CSV table): which one shows */
+  rich?: { kind: RichKind; mode: "preview" | "source"; scroll: number; memo?: RichMemo };
   hunks?: Hunk[];
   /** The first load, while it is in flight */
   loading?: Promise<void>;
@@ -59,8 +66,8 @@ export const app = {
   active: null as Tab | null,
   /** Tab whose state is loaded in the EditorView. Only set while the editor is visible. */
   shownTab: null as Tab | null,
-  /** Tab rendered in the markdown view */
-  shownMd: null as Tab | null,
+  /** Tab rendered in the rich view (markdown preview, data tree, table) */
+  shownRich: null as Tab | null,
   indexReady: false,
   indexInfo: "",
   /** Absolute path -> git status letter */

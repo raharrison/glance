@@ -1,6 +1,6 @@
 # Glance
 
-A fast, read-only viewer for folders: code, markdown, images, search and git. Tauri 2 (Rust) + CodeMirror 6.
+A fast, read-only viewer for folders: code, markdown, JSON / YAML, CSV, images, search and git. Tauri 2 (Rust) + CodeMirror 6.
 
 ## Run
 
@@ -50,9 +50,10 @@ current settings and does not write to it.
 | Ctrl+W, Ctrl+Tab | Close tab, cycle tabs |
 | Ctrl+B | Toggle sidebar |
 | F4 / Shift+F4 | Next / previous search result |
-| Ctrl+Shift+V | Markdown preview / source |
+| Ctrl+Shift+V | Rendered view / source (markdown, JSON / YAML tree, CSV table) |
 | Alt+L | Reveal active file in tree |
 | Ctrl+Shift+O | Go to symbol in file (or type `@` in Ctrl+P) |
+| F12 / Ctrl+click | Go to definition: finds lines that define the name across the folder (no language server) |
 | Ctrl+E | Open current file at the cursor line in your editor |
 | Shift+Alt+C | Copy path of the current file |
 | Alt+Z | Toggle word wrap |
@@ -65,6 +66,9 @@ Drag tabs to reorder them (Escape cancels); middle-click a tab to close it. Turn
 
 The tree supports arrow keys, Enter, Space, Home/End and type-to-jump.
 Markdown files open in a rendered preview (local images, relative links, highlighted code blocks); toggle to source in the top-right.
+JSON, JSONC and YAML files can show as a collapsible tree (arrow keys, Enter or double-click shows the node in the source,
+the bar copies a node's path); they open as source unless the "Open JSON and YAML files in" setting says Tree.
+CSV and TSV files open as a table: click a header to sort, double-click a row to see it in the source.
 
 Git: the Git view lists changed files (click one to see its changes against HEAD inline) and the commits of
 the active file (click one to open the file as it was then, with what that commit changed). The diff button

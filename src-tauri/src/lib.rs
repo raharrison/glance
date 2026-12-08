@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 mod external;
 mod startup;
 mod git;
+mod defs;
 mod search;
 mod store;
 mod watch;
@@ -349,6 +350,7 @@ window.__GLANCE_ROOT__ = {root};", store.boot_script());
             paths_exist,
             search::search,
             search::cancel_search,
+            defs::find_definitions,
             git::git_status,
             git::git_diff,
             git::git_show,

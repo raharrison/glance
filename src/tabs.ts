@@ -8,8 +8,8 @@ import { getSearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/sea
 import { app, relPath, type FileContent, type Loc, type Tab } from "./state";
 import { clearEditor, extensions, jumpTo, liveState, view } from "./editor";
 import { reopenFindPanel, resultQueryOf, setResultQuery } from "./find";
-import { isMarkdown } from "./markdown";
-import { renderCrumbs, renderMain, saveMdScroll, showAnchor, updateStatus } from "./views";
+import { MODE_SETTING, richKind } from "./rich";
+import { renderCrumbs, renderMain, saveRichScroll, showAnchor, updateStatus } from "./views";
 import { renderOutline } from "./outlineview";
 import { diffBase, diffExtension, ensureBlame, loadMerge, updateTabGit } from "./gitstatus";
 import { renderGitView } from "./gitview";
@@ -72,12 +72,13 @@ async function loadTab(tab: Tab): Promise<boolean> {
 
   // the views still show the previous version: make them pick up the new one
   if (app.shownTab === tab) app.shownTab = null;
-  if (app.shownMd === tab) app.shownMd = null;
+  if (app.shownRich === tab) app.shownRich = null;
   Object.assign(tab, { content, error, state, lang, topPos: undefined, hunks: undefined });
   tab.version++;
-  if (state && isMarkdown(tab.name) && !tab.md) {
+  const kind = state && !tab.rich ? richKind(tab.name) : null;
+  if (kind) {
     // the changes of a commit only show in the source
-    tab.md = { mode: base != null ? "source" : setting("markdown.defaultView"), scroll: 0 };
+    tab.rich = { kind, mode: base != null ? "source" : setting(MODE_SETTING[kind]), scroll: 0 };
   }
   if (state) updateTabGit(tab);
   return true;
@@ -98,7 +99,7 @@ export async function reloadTab(t: Tab) {
   const head = shown ? view.state.selection.main.head : (t.state?.selection.main.head ?? 0);
   const top = shown ? view.lineBlockAtHeight(view.scrollDOM.scrollTop).from : (t.topPos ?? 0);
   const findOpen = shown && searchPanelOpen(view.state);
-  saveMdScroll(t);
+  saveRichScroll(t);
 
   if (!(await loadTab(t)) || !app.tabs.includes(t)) return;
   if (t.state) {
@@ -134,19 +135,19 @@ export function captureLoc(t: Tab): Loc {
     const topPos = app.shownTab === t ? view.lineBlockAtHeight(view.scrollDOM.scrollTop).from : (t.topPos ?? 0);
     Object.assign(loc, { line: l.number, col: head - l.from, top: st.doc.lineAt(Math.min(topPos, st.doc.length)).number });
   }
-  if (t.md) {
-    saveMdScroll(t);
-    Object.assign(loc, { md: t.md.mode, mdScroll: t.md.scroll });
+  if (t.rich) {
+    saveRichScroll(t);
+    Object.assign(loc, { md: t.rich.mode, mdScroll: t.rich.scroll });
   }
   return loc;
 }
 
 /** Move the cursor and scroll position of a loaded tab to `loc` (the views pick it up on the next render). */
 export function applyLoc(t: Tab, loc: Loc) {
-  if (t.md && loc.md) {
-    t.md.mode = loc.md;
-    t.md.scroll = loc.mdScroll ?? 0;
-    if (app.shownMd === t) app.shownMd = null; // render again at the new scroll position
+  if (t.rich && loc.md) {
+    t.rich.mode = loc.md;
+    t.rich.scroll = loc.mdScroll ?? 0;
+    if (app.shownRich === t) app.shownRich = null; // render again at the new scroll position
   }
   const st = liveState(t);
   if (!st || loc.line == null) return;
@@ -235,8 +236,8 @@ export async function openFile(path: string, opts: OpenOpts = {}) {
     if (seq !== openSeq) return; // superseded by a newer open
     if (!app.tabs.includes(tab)) return; // closed (or replaced) while loading
   }
-  // jumping to a line in a markdown file means showing the source
-  if (opts.line != null && tab.md) tab.md.mode = "source";
+  // jumping to a line of a file with a rendered view means showing the source
+  if (opts.line != null && tab.rich) tab.rich.mode = "source";
   // a jump within the shown file is a history step too
   if (opts.line != null && tab === app.active && !opts.noHistory) recordNav();
   activate(tab, opts.line == null, !opts.noHistory);
@@ -289,7 +290,7 @@ export function closeTabs(list: Tab[]) {
     app.shownTab = null;
     clearEditor();
   }
-  if (app.shownMd && closing.has(app.shownMd)) app.shownMd = null;
+  if (app.shownRich && closing.has(app.shownRich)) app.shownRich = null;
   // the closed tab is remembered for Ctrl+Shift+T, not for back/forward
   if (next !== a) activate(next, true, false);
   else renderTabs();
@@ -302,7 +303,7 @@ export function closeAllTabs() {
   app.tabs = [];
   app.active = null;
   app.shownTab = null;
-  app.shownMd = null;
+  app.shownRich = null;
   clearEditor();
 }
 

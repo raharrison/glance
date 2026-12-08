@@ -583,7 +583,59 @@ kbd {
 
 /* ================================================================ markdown preview */
 
-#md-view { flex: 1; min-height: 0; overflow: auto; outline: none; user-select: text; }
+#rich-view { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; user-select: text; }
+
+/* bars and errors of the rendered views (data tree, table) */
+.rich-bar {
+  position: sticky; left: 0; display: flex; align-items: center; gap: 6px;
+  width: max-content; min-width: 100%; box-sizing: border-box;
+  padding: 6px 12px; font-size: 12px; color: var(--fg-dim);
+}
+.rich-info { margin-right: auto; white-space: nowrap; }
+.rich-error { padding: 32px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--fg-dim); }
+.text-btn.on { color: var(--fg-bright); }
+.text-btn:disabled { opacity: 0.4; pointer-events: none; }
+
+/* JSON / YAML tree */
+.dt-path { margin-left: 12px; font-family: var(--editor-font, var(--mono)); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.dt-body { outline: none; padding-bottom: 32px; font-family: var(--editor-font, var(--mono)); font-size: var(--editor-size, 13px); }
+.dt-row { display: flex; align-items: center; height: 22px; padding-right: 16px; white-space: nowrap; cursor: default; }
+.dt-row:hover { background: var(--bg-hover); }
+.dt-row.sel { background: var(--bg-sel); }
+.dt-body:focus .dt-row.sel { background: var(--bg-sel-strong); }
+.dt-twisty { display: inline-flex; width: 14px; margin-right: 4px; flex-shrink: 0; color: var(--fg-faint); }
+.dt-twisty svg { width: 14px; height: 14px; }
+.dt-row.open > .dt-twisty svg { transform: rotate(90deg); }
+.dt-key { color: var(--syn-name); }
+.dt-index { color: var(--fg-faint); }
+.dt-colon { color: var(--fg-faint); margin-right: 8px; }
+.dt-opened, .dt-row.open .dt-closed { display: none; }
+.dt-row.open .dt-opened { display: inline; }
+.dt-str { color: var(--syn-string); overflow: hidden; text-overflow: ellipsis; }
+.dt-num { color: var(--syn-constant); }
+.dt-kw { color: var(--syn-keyword); }
+.dt-other { color: var(--syn-type); }
+.dt-sum { color: var(--fg-faint); }
+.dt-more { color: var(--accent); cursor: pointer; }
+
+/* CSV / TSV table */
+.tb { font-size: 12.5px; }
+.tb-row { display: grid; grid-template-columns: var(--cols); height: 26px; }
+.tb-head { position: sticky; top: 0; z-index: 2; background: var(--bg-widget); font-weight: 600; color: var(--fg-bright); }
+.tb-head .tb-cell { cursor: pointer; }
+.tb-head .tb-cell:hover { background: var(--bg-hover); }
+.tb-body { position: relative; }
+.tb-win { will-change: transform; }
+.tb-cell {
+  padding: 0 8px; line-height: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border-right: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft);
+}
+.tb-cell.right { text-align: right; font-variant-numeric: tabular-nums; }
+.tb-num { position: sticky; left: 0; z-index: 1; background: var(--bg); color: var(--fg-faint); text-align: right; font-variant-numeric: tabular-nums; }
+.tb-head .tb-num { background: var(--bg-widget); }
+.tb-win .tb-row:hover .tb-cell { background: var(--bg-hover); }
+.tb-win .tb-row.sel .tb-cell { background: var(--bg-sel); }
+.tb-sort { color: var(--accent); }
 .markdown-body {
   max-width: 880px;
   margin: 0 auto;
@@ -755,6 +807,10 @@ kbd {
 .pal-dir { color: var(--fg-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .pal-item b { color: var(--accent); font-weight: 600; }
 .pal-empty { padding: 8px 10px; color: var(--fg-dim); }
+.pal-line { color: var(--fg-dim); }
+.pal-code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--editor-font, var(--mono)); font-size: 12px; color: var(--fg-dim); }
+.pal-code b { color: var(--fg-bright); font-weight: normal; }
+.cm-def-link, .cm-def-link * { text-decoration: underline; cursor: pointer; color: var(--accent) !important; }
 
 /* keep text readable on top of the current-match highlight */
 .cm-jump-match, .cm-jump-match *, .cm-searchMatch-selected, .cm-searchMatch-selected * { color: var(--fg-bright) !important; }
@@ -1206,3 +1262,6 @@ kbd {
   --syn-string: #c3e88d;
   --syn-invalid: #ff5370;
 }
+/* the sticky row number column stays opaque over scrolled cells */
+.tb-win .tb-row:hover .tb-num { background: linear-gradient(var(--bg-hover), var(--bg-hover)) var(--bg); }
+.tb-win .tb-row.sel .tb-num { background: linear-gradient(var(--bg-sel), var(--bg-sel)) var(--bg); }

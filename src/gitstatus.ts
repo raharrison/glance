@@ -8,7 +8,7 @@ import { setGitHunks, type Hunk } from "./gitgutter";
 import { onBlameClick, redrawBlame, setBlame } from "./gitblame";
 import { gitText, isUncommitted, type Blame } from "./git";
 import { renderTabs, openRevision, BIG_DOC } from "./tabs";
-import { renderCrumbs, setMdMode, updateStatus } from "./views";
+import { renderCrumbs, setRichMode, updateStatus } from "./views";
 import { renderGitView } from "./gitview";
 import { tree } from "./sidebar";
 import { onSetting, setting } from "./settings";
@@ -122,7 +122,7 @@ export async function setDiff(t: Tab, on: boolean) {
     if (seq !== diffSeq.get(t) || !app.tabs.includes(t)) return;
     if (base == null) return toast("The version in HEAD is not text");
     // the changes only show in the source (without making source the default for markdown files)
-    if (t.md?.mode === "preview") setMdMode(t, "source", false);
+    if (t.rich?.mode === "preview") setRichMode(t, "source", false);
   }
   t.diff = on;
   applyDiff(t, base);

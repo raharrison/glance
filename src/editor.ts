@@ -11,6 +11,7 @@ import { createFindPanel, jumpField, setJump, resultHighlight, resultQueryOf, se
 import { gitGutter } from "./gitgutter";
 import { blameField } from "./gitblame";
 import { indentGuides } from "./indentguides";
+import { defLinks } from "./deflink";
 import { codeHighlighter, isDarkTheme } from "./theme";
 import { app, type Tab } from "./state";
 import { onSetting, setSetting, setting, type SettingKey } from "./settings";
@@ -87,6 +88,7 @@ const common: Extension[] = [
   jumpField,
   resultHighlight,
   blameField,
+  defLinks,
   keymap.of([{ key: "Mod-g", run: gotoLine }, ...searchKeymap, ...foldKeymap, ...defaultKeymap]),
   syntaxHighlighting(codeHighlighter),
   editorTheme,

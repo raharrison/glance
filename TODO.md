@@ -9,7 +9,6 @@
 ## Navigation
 
 - [ ] "Open with Glance" in the Explorer right-click menu (registry entry / small installer script)
-- [ ] Go to definition by text: `Ctrl+click` an identifier to search for its definition across the project
 - [ ] Bookmarks (toggle with `Ctrl+F2`, list in sidebar)
 - [ ] Sticky scroll: pin the current function/class header while scrolling
 
@@ -17,8 +16,6 @@
 
 - [ ] Mermaid diagrams and KaTeX maths in markdown
 - [ ] Markdown: scroll sync between preview and source, table of contents panel
-- [ ] CSV/TSV table view
-- [ ] JSON / YAML collapsible tree view
 - [ ] Hex view for binary files
 - [ ] Image viewer: zoom, pan, fit / actual size
 - [ ] PDF viewer (WebView2 can render PDFs natively)
@@ -33,6 +30,10 @@
 
 ## Done
 
+- [x] JSON / JSONC / YAML tree view and CSV / TSV table view (sortable, only the rows in view are drawn);
+  markdown preview generalised into rendered views with a per-type default (Preview / Tree / Table vs Source)
+- [x] Go to definition by text (`F12`, `Ctrl+click`, editor menu): definition-shaped lines found across the folder,
+  this file's own definition first unless the name is imported, a picker when there are several
 - [x] Git view (`Ctrl+Shift+G`): changed files (click shows the changes) and the history of the active file
 - [x] Inline diff against HEAD (diff button in the breadcrumb bar), `Alt+F5` / `Shift+Alt+F5` next / previous change
 - [x] Inline blame for the cursor line (setting `git.blame`); click it to see that commit's changes
