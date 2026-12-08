@@ -282,12 +282,97 @@ export function keepOpen(t: Tab) {
 
 // the tab bar is rebuilt on every click, so double-clicks are detected by timing
 let lastTabClick: { tab: Tab | null; time: number } = { tab: null, time: 0 };
+
 const bar = $("#tabbar");
 bar.addEventListener("contextmenu", (e) => {
   if (e.target !== bar) return; // a tab has its own menu
   e.preventDefault();
   tabBarMenu(e.clientX, e.clientY);
 });
+
+// ------------------------------------------------------------------ drag to reorder
+// Pointer events rather than HTML5 drag and drop: the window's file drop handling takes those over.
+
+const DRAG_START_PX = 5;
+let drag: { tab: Tab; pointer: number; x0: number; active: boolean; to: number } | null = null;
+/** Set when a drag ends, so the click that may follow the release doesn't count; cleared by the next press */
+let justDragged = false;
+
+const tabEls = () => [...bar.querySelectorAll<HTMLElement>(".tab")];
+
+function clearDropMarks() {
+  for (const e of tabEls()) e.classList.remove("drop-before", "drop-after", "dragging");
+}
+
+/** Where the dragged tab would go: the index among the tabs, for pointer position `x`. */
+function dropIndex(x: number) {
+  const els = tabEls();
+  for (let i = 0; i < els.length; i++) {
+    const r = els[i].getBoundingClientRect();
+    if (x < r.left + r.width / 2) return i;
+  }
+  return els.length;
+}
+
+function onDragMove(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  if (!drag.active) {
+    if (Math.abs(e.clientX - drag.x0) < DRAG_START_PX) return;
+    drag.active = true;
+    document.body.classList.add("tab-dragging");
+  }
+  // scroll the tab bar when dragging near its ends
+  const r = bar.getBoundingClientRect();
+  if (e.clientX < r.left + 24) bar.scrollLeft -= 12;
+  else if (e.clientX > r.right - 24) bar.scrollLeft += 12;
+  drag.to = dropIndex(e.clientX);
+  clearDropMarks();
+  const els = tabEls();
+  els[app.tabs.indexOf(drag.tab)]?.classList.add("dragging");
+  if (drag.to < els.length) els[drag.to].classList.add("drop-before");
+  else els[els.length - 1]?.classList.add("drop-after");
+}
+
+function endDrag(e: Event) {
+  const d = drag;
+  if (!d || (e instanceof PointerEvent && e.pointerId !== d.pointer)) return;
+  drag = null;
+  window.removeEventListener("pointermove", onDragMove, true);
+  window.removeEventListener("pointerup", endDrag, true);
+  window.removeEventListener("pointercancel", endDrag, true);
+  window.removeEventListener("keydown", cancelDragKey, true);
+  document.body.classList.remove("tab-dragging");
+  clearDropMarks();
+  if (!d.active) return;
+  justDragged = true;
+  const from = app.tabs.indexOf(d.tab);
+  if (e.type !== "pointerup" || from < 0) return; // cancelled, or the tab closed meanwhile
+  // the index counts the dragged tab itself: dropping it next to itself changes nothing
+  const to = d.to > from ? d.to - 1 : d.to;
+  if (to === from) return;
+  app.tabs.splice(from, 1);
+  app.tabs.splice(to, 0, d.tab);
+  d.tab.preview = false; // a tab moved on purpose is one to keep
+  renderTabs();
+  scheduleSave();
+}
+
+function cancelDragKey(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !drag) return;
+  e.preventDefault();
+  e.stopPropagation();
+  endDrag(e);
+}
+
+function startDrag(t: Tab, e: PointerEvent) {
+  if (drag || e.button !== 0 || (e.target as HTMLElement).closest(".tab-close")) return;
+  justDragged = false;
+  drag = { tab: t, pointer: e.pointerId, x0: e.clientX, active: false, to: app.tabs.indexOf(t) };
+  window.addEventListener("pointermove", onDragMove, true);
+  window.addEventListener("pointerup", endDrag, true);
+  window.addEventListener("pointercancel", endDrag, true);
+  window.addEventListener("keydown", cancelDragKey, true);
+}
 
 export function renderTabs() {
   bar.replaceChildren();
@@ -303,7 +388,9 @@ export function renderTabs() {
     x.innerHTML = UI.close;
     x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
     d.append(x);
+    d.onpointerdown = (e) => startDrag(t, e);
     d.onclick = () => {
+      if (justDragged) { justDragged = false; return; }
       const now = performance.now();
       if (lastTabClick.tab === t && now - lastTabClick.time < 450) {
         t.preview = false;

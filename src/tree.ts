@@ -69,6 +69,17 @@ export class FileTree {
         this.render();
       }
     });
+    // middle-click on a file: open it in a tab of its own (never the preview tab)
+    this.spacer.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
+    this.spacer.addEventListener("auxclick", (e) => {
+      if (e.button !== 1) return;
+      const n = this.nodeFromEvent(e);
+      if (!n || n.isDir) return;
+      e.preventDefault();
+      this.focus = n;
+      this.onOpen(n.path, true);
+      this.render();
+    });
     this.spacer.addEventListener("contextmenu", (e) => {
       const n = this.nodeFromEvent(e);
       if (!n) return;

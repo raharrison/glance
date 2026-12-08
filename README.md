@@ -57,7 +57,8 @@ current settings and does not write to it.
 | Alt+Z | Toggle word wrap |
 
 Single-click opens a file in a preview tab (italic) that gets replaced by the next one.
-Double-click a file or tab to keep it open. Turn preview tabs off from the right-click menu of a tab or the tab bar.
+Double-click a file or tab to keep it open, or middle-click a file in the tree to open it in a tab of its own.
+Drag tabs to reorder them (Escape cancels); middle-click a tab to close it. Turn preview tabs off from the right-click menu of a tab or the tab bar.
 
 The tree supports arrow keys, Enter, Space, Home/End and type-to-jump.
 Markdown files open in a rendered preview (local images, relative links, highlighted code blocks); toggle to source in the top-right.

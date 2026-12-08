@@ -339,6 +339,20 @@ mark { background: var(--mark); color: var(--fg-bright); border-radius: 2px; pad
 .tab.active { background: var(--bg); color: var(--fg-bright); }
 .tab.active::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--accent); }
 .tab.preview .tab-name { font-style: italic; }
+/* dragging a tab (tabs.ts): the dragged tab fades, a bar marks where it will go */
+.tab.dragging { opacity: 0.5; }
+.tab.drop-before::after, .tab.drop-after::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--accent);
+  z-index: 1;
+}
+.tab.drop-before::after { left: -1px; }
+.tab.drop-after::after { right: -1px; }
+body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 .tab-hint { color: var(--fg-faint); font-size: 11px; }
 .tab-close {
   width: 20px;

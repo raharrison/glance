@@ -2,7 +2,6 @@
 
 ## Tabs and windows
 
-- [ ] Drag to reorder tabs
 - [ ] Pin tabs
 - [ ] Multiple projects: project switcher / tabs for several roots, or one window per folder
 - [ ] Split view: two files side by side (and diff two files)
@@ -50,6 +49,7 @@
 
 ## Done
 
+- [x] Drag tabs to reorder them (Escape cancels); middle-click a file in the tree to open it in its own tab
 - [x] Command registry: every action registered once (id, title, keys); keys, menus and the palette share it
 - [x] Command palette (`Ctrl+Shift+P` / `F1`, or `>` in `Ctrl+P`), recently used commands first
 - [x] Settings panel (`Ctrl+,`) built from the schema: sections, filter, reset, "Open settings.json"
