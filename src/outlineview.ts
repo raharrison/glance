@@ -4,6 +4,7 @@ import { isShown, jumpTo, liveState, view } from "./editor";
 import { extractSymbols, KIND_LABEL, type Sym } from "./outline";
 import { recordNav } from "./session";
 import { setRichMode } from "./views";
+import { lineOffsetOf } from "./pager";
 import { $, el } from "./util";
 
 const symCache = new WeakMap<object, Sym[]>();
@@ -49,11 +50,12 @@ export function renderOutline() {
     list.append(el("div", "empty-note", !t ? "No file open" : t.state ? "No symbols found in this file" : "No outline for this file"));
     return;
   }
+  const off = t ? lineOffsetOf(t) : 0;
   for (const s of outlineSyms) {
     const row = el("div", "o-row");
     row.style.paddingLeft = `${12 + s.depth * 14}px`;
-    row.title = `${s.name}  (line ${s.line})`;
-    row.append(el("span", `kind kind-${s.kind}`, KIND_LABEL[s.kind]), el("span", "o-name", s.name), el("span", "o-line", String(s.line)));
+    row.title = `${s.name}  (line ${s.line + off})`;
+    row.append(el("span", `kind kind-${s.kind}`, KIND_LABEL[s.kind]), el("span", "o-name", s.name), el("span", "o-line", String(s.line + off)));
     row.onclick = () => gotoSymbol(s);
     list.append(row);
   }
@@ -67,9 +69,22 @@ export function scheduleOutlineSync() {
 /** Highlight the innermost symbol around the cursor. */
 function syncOutline() {
   if (panel.classList.contains("hidden") || !outlineSyms.length) return;
-  const pos = isShown(app.active) ? view.state.selection.main.head : -1;
+  const t = app.active;
   let cur = -1;
-  outlineSyms.forEach((s, i) => { if (s.from <= pos && pos <= s.to) cur = i; });
+  if (t && app.shownRich === t && t.rich?.kind === "markdown") {
+    // the preview: the last heading at or above its top
+    const rich = $("#rich-view");
+    const top = rich.scrollTop + 8;
+    let k = -1;
+    rich.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6").forEach((h, i) => { if (h.offsetTop <= top) k = i; });
+    let n = -1;
+    outlineSyms.forEach((s, i) => { if (s.kind === "heading" && ++n === k) cur = i; });
+  } else {
+    const pos = isShown(t) ? view.state.selection.main.head : -1;
+    // markdown: the section the cursor is in; code: the innermost symbol around it
+    const md = t?.rich?.kind === "markdown";
+    outlineSyms.forEach((s, i) => { if (s.from <= pos && (md || pos <= s.to)) cur = i; });
+  }
   const rows = list.children;
   for (let i = 0; i < rows.length; i++) rows[i].classList.toggle("current", i === cur);
   rows[cur]?.scrollIntoView({ block: "nearest" });

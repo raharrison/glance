@@ -1,6 +1,7 @@
 # Glance
 
-A fast, read-only viewer for folders: code, markdown, JSON / YAML, CSV, images, search and git. Tauri 2 (Rust) + CodeMirror 6.
+A fast, read-only viewer for folders: code, markdown (with Mermaid diagrams and KaTeX maths), JSON / YAML, CSV,
+images, PDFs, binary files (hex), files of any size, search and git. Tauri 2 (Rust) + CodeMirror 6.
 
 ## Run
 
@@ -47,6 +48,8 @@ current settings and does not write to it.
 | Alt+Up / Alt+Down | In the search box: older / newer searches (also the history button) |
 | Ctrl+Shift+E | File tree |
 | Ctrl+F / Ctrl+G | Find in file / go to line |
+| Ctrl+mouse wheel | Scroll faster (5x, setting `editor.fastScrollSensitivity`), anywhere |
+| Alt+PageUp / Alt+PageDown | Previous / next page of a large file |
 | Ctrl+W, Ctrl+Tab | Close tab, cycle tabs |
 | Ctrl+B | Toggle sidebar |
 | F4 / Shift+F4 | Next / previous search result |
@@ -69,6 +72,16 @@ Markdown files open in a rendered preview (local images, relative links, highlig
 JSON, JSONC and YAML files can show as a collapsible tree (arrow keys, Enter or double-click shows the node in the source,
 the bar copies a node's path); they open as source unless the "Open JSON and YAML files in" setting says Tree.
 CSV and TSV files open as a table: click a header to sort, double-click a row to see it in the source.
+Switching a markdown file between preview and source keeps the same place; the outline follows the preview.
+
+Images: mouse wheel zooms around the pointer, drag to pan, double-click switches between fit and 1:1.
+PDFs open in the webview's own viewer. Binary files open as hex (offset, bytes, text; "Go to offset",
+arrow keys); files over 50 MB are shown a page (about 2 MB) at a time, numbered as in the whole file.
+Follow (tail -f, in the command palette or the button on .log files) keeps the end of a growing file in view;
+a file whose end is in view stays at its end when it changes anyway.
+
+The editor pins the first lines of the functions, classes and sections you are scrolled into at the top
+(sticky scroll) and shows a minimap; both can be turned off in Settings.
 
 Git: the Git view lists changed files (click one to see its changes against HEAD inline) and the commits of
 the active file (click one to open the file as it was then, with what that commit changed). The diff button

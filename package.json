@@ -17,13 +17,16 @@
     "@codemirror/view": "^6.44.2",
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
+    "@replit/codemirror-minimap": "^0.5.2",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "dompurify": "^3.5.1",
+    "katex": "^0.18.10",
     "marked": "^18.4.0",
     "material-icon-theme": "^5.41.0",
+    "mermaid": "^12.4.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

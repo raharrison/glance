@@ -4,6 +4,7 @@ import type { SearchQuery } from "@codemirror/search";
 import type { Hunk } from "./gitgutter";
 import type { Commit } from "./git";
 import type { RichMemo } from "./rich";
+import type { Paging } from "./pager";
 
 /** Kinds of rendered views: markdown preview, JSON / YAML tree, CSV / TSV table */
 export type RichKind = "markdown" | "tree" | "table";
@@ -12,7 +13,9 @@ export type FileContent =
   | { kind: "text"; content: string; size: number; lossy: boolean; encoding: string }
   | { kind: "binary"; size: number }
   | { kind: "image"; size: number } // shown from disk via the asset protocol
-  | { kind: "large"; size: number };
+  | { kind: "pdf"; size: number } // the webview's PDF viewer, from disk via the asset protocol
+  /** Too big to read at once: text is shown a page at a time (pager.ts), binary as hex */
+  | { kind: "large"; size: number; binary: boolean };
 
 /** A place in a file: for back/forward, reopening closed tabs and restoring sessions. */
 export type Loc = {
@@ -55,6 +58,14 @@ export type Tab = {
   rev?: Commit;
   /** Working file: show the changes against HEAD inline */
   diff?: boolean;
+  /** A large text file shown a page at a time (pager.ts): its pages and the one shown */
+  page?: Paging;
+  /** The page to read next (set before reading another page) */
+  pageWant?: number;
+  /** Follow the end of the file as it grows (tail -f), see follow.ts */
+  follow?: boolean;
+  /** Size and time of the file when follow mode last looked */
+  stamp?: string;
   /** Version + HEAD the blame was fetched for, so it is fetched once per version */
   blameKey?: string;
 };

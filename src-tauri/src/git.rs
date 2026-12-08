@@ -158,7 +158,8 @@ fn show_blocking(path: &str, rev: &str, repo_path: Option<&str>) -> Result<FileC
         .and_then(|s| s.trim().parse().ok())
         .ok_or_else(|| format!("{name} is not in {rev}"))?;
     if size > MAX_TEXT_BYTES {
-        return Ok(FileContent::Large { size });
+        // not on disk to read a page at a time: shown as "too large"
+        return Ok(FileContent::Large { size, binary: false });
     }
     let bytes = run_git_bytes(dir, &["cat-file", "blob", &spec]).ok_or_else(|| format!("could not read {spec}"))?;
     Ok(decode_text(&bytes, size, false))

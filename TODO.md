@@ -10,18 +10,6 @@
 
 - [ ] "Open with Glance" in the Explorer right-click menu (registry entry / small installer script)
 - [ ] Bookmarks (toggle with `Ctrl+F2`, list in sidebar)
-- [ ] Sticky scroll: pin the current function/class header while scrolling
-
-## Viewing
-
-- [ ] Mermaid diagrams and KaTeX maths in markdown
-- [ ] Markdown: scroll sync between preview and source, table of contents panel
-- [ ] Hex view for binary files
-- [ ] Image viewer: zoom, pan, fit / actual size
-- [ ] PDF viewer (WebView2 can render PDFs natively)
-- [ ] Minimap
-- [ ] Log file mode: tail -f style follow for growing files
-- [ ] Better large-file handling: stream / page files bigger than 50 MB instead of refusing
 
 ## Settings and polish
 
@@ -30,6 +18,12 @@
 
 ## Done
 
+- [x] Viewers: image zoom / pan / fit / 1:1, PDF (WebView2's viewer), hex view for binary files of any size,
+  files over 50 MB paged (2 MB pages, whole-file line numbers, go to line / search results across pages)
+- [x] Markdown: Mermaid diagrams and KaTeX maths (loaded only when used), preview and source keep the same
+  place when switching, the outline follows the preview (the outline is the table of contents)
+- [x] Follow mode (tail -f) for growing files, also for ignored folders; the end stays in view when it was in view
+- [x] Sticky scroll (setting, up to N lines), minimap (setting), Ctrl+wheel fast scroll (setting for the speed)
 - [x] JSON / JSONC / YAML tree view and CSV / TSV table view (sortable, only the rows in view are drawn);
   markdown preview generalised into rendered views with a per-type default (Preview / Tree / Table vs Source)
 - [x] Go to definition by text (`F12`, `Ctrl+click`, editor menu): definition-shaped lines found across the folder,

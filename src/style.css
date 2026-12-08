@@ -536,14 +536,52 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 }
 .alt-title { font-size: 16px; color: var(--fg); }
 .alt-info { font-size: 12px; }
-#alt-view img {
-  max-width: 100%;
-  max-height: calc(100% - 70px);
-  object-fit: contain;
+/* full-size viewers (image, PDF, hex) fill the area themselves */
+#alt-view.fill { padding: 0; gap: 0; align-items: stretch; justify-content: stretch; }
+
+/* image viewer */
+.iv { position: relative; flex: 1; min-height: 0; overflow: hidden; outline: none; cursor: grab; }
+.iv.dragging { cursor: grabbing; }
+.iv-img {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none;
   background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 50% / 16px 16px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
-#alt-view img.pixel { image-rendering: pixelated; min-width: 128px; }
+.iv-img.pixelated { image-rendering: pixelated; }
+.iv-bar {
+  display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 12px;
+  border-top: 1px solid var(--border-soft); font-size: 12px; color: var(--fg-dim);
+}
+.iv-pct { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; color: var(--fg); }
+.iv-info { margin-left: 16px; margin-right: 8px; }
+
+/* PDF: the webview's own viewer */
+.pdf-frame { flex: 1; width: 100%; border: none; background: #525659; }
+
+/* hex view */
+.hx { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.hx-sel { font-family: var(--editor-font, var(--mono)); color: var(--fg); margin-right: 12px; white-space: nowrap; }
+.hx-go {
+  width: 130px; padding: 3px 8px; border-radius: 4px; border: 1px solid var(--border-soft);
+  background: var(--bg-deep); color: var(--fg-bright); font: inherit; outline: none;
+}
+.hx-go:focus { border-color: var(--accent); }
+.hx-go.bad { border-color: var(--syn-name); }
+.hx-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: auto; outline: none; }
+.hx-sizer { position: relative; }
+.hx-rows {
+  position: sticky; top: 0; padding: 0 16px; user-select: text;
+  font-family: var(--editor-font, var(--mono)); font-size: var(--editor-size, 13px); white-space: pre;
+}
+.hx-row { display: flex; height: 20px; line-height: 20px; gap: 24px; }
+.hx-off { color: var(--ed-gutter); }
+.hx-hex { display: flex; gap: 6px; }
+.hx-b.gap { margin-left: 10px; }
+.hx-b.zero { color: var(--fg-faint); }
+.hx-asc { color: var(--syn-string); }
+.hx-b, .hx-c { cursor: default; border-radius: 2px; }
+.hx-b.hover, .hx-c.hover { background: var(--bg-hover); outline: 1px solid var(--border-soft); }
+.hx-b.sel, .hx-c.sel { background: var(--bg-sel-strong); color: var(--fg-bright); }
 
 .btn {
   padding: 6px 16px;
@@ -645,7 +683,7 @@ kbd {
   color: var(--fg-text);
   word-wrap: break-word;
 }
-.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :first-child, .markdown-body > [data-line]:first-child + * { margin-top: 0; }
 .markdown-body h1, .markdown-body h2, .markdown-body h3,
 .markdown-body h4, .markdown-body h5, .markdown-body h6 {
   color: var(--fg-bright);
@@ -1265,3 +1303,32 @@ kbd {
 /* the sticky row number column stays opaque over scrolled cells */
 .tb-win .tb-row:hover .tb-num { background: linear-gradient(var(--bg-hover), var(--bg-hover)) var(--bg); }
 .tb-win .tb-row.sel .tb-num { background: linear-gradient(var(--bg-sel), var(--bg-sel)) var(--bg); }
+
+/* ================================================================ sticky scroll */
+
+.cm-sticky {
+  position: absolute; left: 0; z-index: 5; overflow: hidden;
+  background: var(--bg); box-shadow: 0 3px 6px -3px rgba(0, 0, 0, 0.45);
+  font-family: var(--editor-font, var(--mono)); line-height: var(--editor-line-height, 1.6);
+}
+.cm-sticky-line { position: relative; cursor: pointer; white-space: pre; }
+.cm-sticky-line:hover { background: var(--bg-hover); }
+.cm-sticky-num {
+  position: absolute; left: 0; top: 0; height: 100%; box-sizing: border-box; padding: 0 12px 0 16px;
+  text-align: right; color: var(--ed-gutter); background: var(--bg); z-index: 1;
+}
+.cm-sticky-line:hover .cm-sticky-num { background: linear-gradient(var(--bg-hover), var(--bg-hover)) var(--bg); }
+.cm-sticky-code { position: absolute; top: 0; right: 0; overflow: hidden; }
+
+/* ================================================================ markdown: diagrams and maths */
+
+.markdown-body .mermaid-diagram { margin: 0 0 16px; text-align: center; overflow-x: auto; }
+.markdown-body .mermaid-diagram svg { max-width: 100%; height: auto; }
+.markdown-body .mermaid-error { margin: -8px 0 16px; font-size: 12px; color: var(--syn-name); }
+.markdown-body [data-math="block"] { margin: 0 0 16px; overflow-x: auto; overflow-y: hidden; }
+
+/* ================================================================ large files: page navigation */
+
+.page-nav { display: flex; align-items: center; gap: 2px; margin-right: 6px; }
+.page-label { font-size: 12px; color: var(--fg-dim); padding: 0 4px; white-space: nowrap; cursor: default; }
+.page-nav .icon-btn:disabled { opacity: 0.35; pointer-events: none; }

@@ -5,9 +5,13 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorView } from "@codemirror/view";
 import { app, relPath, type Tab } from "./state";
 import { isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
-import { isExternal, resolvePath, scrollToAnchor } from "./markdown";
+import { isExternal, previewTopLine, resolvePath, scrollPreviewToLine, scrollToAnchor } from "./markdown";
 import { MODE_SETTING, PREVIEW_LABEL, renderRich } from "./rich";
-import { activate, forceLoad, openFile } from "./tabs";
+import { renderImage } from "./imageview";
+import { isLogFile, setFollow } from "./follow";
+import { renderHex } from "./hexview";
+import { activate, forceLoad, openFile, showPage } from "./tabs";
+import { lineOffsetOf, pageCount, pageLines } from "./pager";
 import { revealInTree } from "./sidebar";
 import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./editors";
 import { openRecentRoot, pickFolder } from "./project";
@@ -40,6 +44,8 @@ function saveEditor() {
 let richAbort: AbortController | null = null;
 /** The rich view has finished rendering (its scroll position means something) */
 let richReady = false;
+/** Source line to show at the top of the markdown preview being rendered (switching from the source) */
+let syncLine: number | null = null;
 
 export function saveRichScroll(t: Tab) {
   if (app.shownRich === t && richReady) t.rich!.scroll = richEl.scrollTop;
@@ -61,6 +67,7 @@ export function renderMain(restore = true) {
     app.shownRich = null;
   }
   if (mode !== "rich") clearRich();
+  if (mode !== "alt") clearAlt();
   // the editor only holds a tab while it is visible: its scroll position can't be read once hidden
   if (app.shownTab && (mode !== "editor" || app.shownTab !== t)) {
     saveEditor();
@@ -82,6 +89,9 @@ export function renderMain(restore = true) {
       app.shownRich = tab;
       const rich = tab.rich!;
       const scroll = restore ? rich.scroll : 0;
+      // taken now: a render that is dropped must not leave it for the next one
+      const sync = rich.kind === "markdown" ? syncLine : null;
+      syncLine = null;
       const ctx = { signal: ctrl.signal, memo: (rich.memo ??= {}), showSource: (line: number) => showSourceAt(tab, line) };
       renderRich(richEl, tab, tab.state!.doc.toString(), app.root, ctx)
         .catch((e) => {
@@ -91,7 +101,9 @@ export function renderMain(restore = true) {
         .then(() => {
           if (ctrl.signal.aborted) return;
           richReady = true;
-          richEl.scrollTop = scroll;
+          // switched from the source: show the line that was at its top
+          if (sync != null) scrollPreviewToLine(richEl, sync);
+          else richEl.scrollTop = scroll;
         });
     }
     return;
@@ -107,13 +119,22 @@ export function renderMain(restore = true) {
 /** Show a tab's rendered view or its source; `remember` makes it the default for files of its kind. */
 export function setRichMode(t: Tab, mode: "preview" | "source", remember = true) {
   if (!t.rich || t.rich.mode === mode) return;
+  // markdown keeps the place: the line at the top of one is put at the top of the other
+  const md = t.rich.kind === "markdown";
+  const fromPreview = md && app.shownRich === t ? previewTopLine(richEl) : null;
+  if (md && isShown(t)) syncLine = view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).number;
   saveRichScroll(t);
   t.rich.mode = mode;
   if (remember) setSetting(MODE_SETTING[t.rich.kind], mode);
   if (app.active !== t) return;
   activate(t);
-  if (mode === "source") view.focus();
-  else richEl.focus();
+  if (mode === "source") {
+    if (fromPreview != null && isShown(t)) {
+      const line = view.state.doc.line(Math.min(view.state.doc.lines, Math.max(1, Math.floor(fromPreview))));
+      view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "start" }) });
+    }
+    view.focus();
+  } else richEl.focus();
 }
 
 /** Leave the rendered view of the active tab for its source at `line`; Back returns to the rendered view.
@@ -149,33 +170,53 @@ richEl.addEventListener("click", (e) => {
 });
 richEl.addEventListener("auxclick", (e) => { linkTarget(e); });
 
-function renderAlt(t: Tab) {
+/** Stops the listeners and work of what the alt view shows */
+let altAbort: AbortController | null = null;
+/** Tab and version the alt view shows (it is only built again when either changes) */
+let altShown: { tab: Tab; version: number } | null = null;
+
+function clearAlt() {
+  altAbort?.abort();
+  altAbort = null;
+  altShown = null;
   altEl.replaceChildren();
-  if (t.loading) return; // a restored tab reading its file for the first time
-  const reload = (label: string) => {
-    const b = el("button", "btn", label);
+  altEl.classList.remove("fill");
+}
+
+/** Files without an editable text: images, PDFs, binary files (hex), errors. */
+function renderAlt(t: Tab) {
+  if (t.loading) return clearAlt(); // a restored tab reading its file for the first time
+  if (altShown?.tab === t && altShown.version === t.version) return;
+  clearAlt();
+  altShown = { tab: t, version: t.version };
+  const signal = (altAbort = new AbortController()).signal;
+  const reload = (label: string, cls = "btn") => {
+    const b = el("button", cls, label);
     b.onclick = () => forceLoad(t);
     return b;
   };
+  // straight from disk; the version defeats the cache after a live reload
+  const src = () => `${convertFileSrc(t.path)}?v=${t.version}`;
   const c = t.content;
   if (t.error || !c) {
     altEl.append(el("div", "alt-title", "Could not open file"), el("div", undefined, t.error ?? "unknown error"));
   } else if (c.kind === "image") {
-    const img = el("img");
-    const info = el("div", "alt-info", fmtSize(c.size));
-    img.onload = () => {
-      if (img.naturalWidth <= 64) img.classList.add("pixel");
-      info.textContent = `${img.naturalWidth} × ${img.naturalHeight}  ·  ${fmtSize(c.size)}`;
-    };
-    img.onerror = () => { info.textContent = `Could not display image  ·  ${fmtSize(c.size)}`; };
-    // straight from disk; the version defeats the cache after a live reload
-    img.src = `${convertFileSrc(t.path)}?v=${t.version}`;
-    altEl.append(img, info);
-    if (t.name.toLowerCase().endsWith(".svg")) altEl.append(reload("View source"));
-  } else if (c.kind === "binary") {
-    altEl.append(el("div", "alt-title", "Binary file"), el("div", "alt-info", fmtSize(c.size)), reload("Open as text anyway"));
+    altEl.classList.add("fill");
+    const svg = t.name.toLowerCase().endsWith(".svg");
+    renderImage(altEl, src(), c.size, signal, svg ? [reload("View source", "text-btn")] : []);
+  } else if (c.kind === "pdf") {
+    altEl.classList.add("fill");
+    const frame = el("iframe", "pdf-frame");
+    frame.title = t.name;
+    frame.src = src();
+    altEl.append(frame);
+  } else if (c.kind === "binary" || (c.kind === "large" && c.binary && !t.rev)) {
+    altEl.classList.add("fill");
+    // a version from git is not on disk to read bytes from
+    if (t.rev) altEl.append(el("div", "alt-title", "Binary file"), el("div", "alt-info", fmtSize(c.size)));
+    else renderHex(altEl, t.path, c.size, signal, c.kind === "binary" ? [reload("Open as text", "text-btn")] : []);
   } else if (c.kind === "large") {
-    altEl.append(el("div", "alt-title", "Large file"), el("div", "alt-info", fmtSize(c.size)), reload("Open anyway"));
+    altEl.append(el("div", "alt-title", "Large file"), el("div", "alt-info", `${fmtSize(c.size)}: too large to show from git`));
   }
 }
 
@@ -246,6 +287,14 @@ function renderRecentRoots(max: number) {
 
 export const toggleWrap = () => setWrap(!wrapOn);
 onSetting("editor.wordWrap", () => renderCrumbs());
+// diagrams are drawn in the theme's colours: draw them again in the new ones
+onSetting("ui.theme", () => {
+  const t = app.shownRich;
+  if (t?.rich?.kind !== "markdown" || !richEl.querySelector(".mermaid-diagram")) return;
+  saveRichScroll(t);
+  app.shownRich = null;
+  renderMain();
+});
 
 // ------------------------------------------------------------------ breadcrumbs + view actions
 
@@ -284,6 +333,7 @@ export function renderCrumbs() {
     }
     crumbActions.append(seg);
   }
+  if (t.page) crumbActions.append(pageNav(t));
   if (t.rev) {
     const chip = el("span", "rev-chip");
     chip.title = commitTitle(t.rev);
@@ -324,6 +374,12 @@ export function renderCrumbs() {
     split.append(main, more);
     crumbActions.append(split);
   }
+  if (t.state && !t.rev && (t.follow || isLogFile(t.name))) {
+    const f = el("button", "text-btn" + (t.follow ? " on" : ""), t.follow ? "Following" : "Follow");
+    f.title = "Follow the end of the file as it grows (tail -f)";
+    f.onclick = () => setFollow(t, !t.follow);
+    crumbActions.append(f);
+  }
   if (t.state) {
     const w = el("button", "icon-btn" + (wrapOn ? " on" : ""));
     w.innerHTML = UI.wrap;
@@ -331,6 +387,27 @@ export function renderCrumbs() {
     w.onclick = toggleWrap;
     crumbActions.append(w);
   }
+}
+
+/** Previous / next page of a large file, and which lines the page shows. */
+function pageNav(t: Tab) {
+  const p = t.page!;
+  const count = pageCount(p.index);
+  const [a, b] = pageLines(p);
+  const nav = el("div", "page-nav");
+  const btn = (icon: string, title: string, n: number) => {
+    const x = el("button", "icon-btn");
+    x.innerHTML = icon;
+    x.title = title;
+    x.disabled = n < 0 || n >= count;
+    x.onclick = () => showPage(t, n);
+    return x;
+  };
+  const label = el("span", "page-label", `Page ${p.n + 1} of ${count}`);
+  label.title = `Lines ${a.toLocaleString()} to ${b.toLocaleString()} of ${p.index.totalLines.toLocaleString()}. `
+    + "The file is too large to show at once (Alt+PageUp / Alt+PageDown: previous / next page)";
+  nav.append(btn(UI.up, "Previous page (Alt+PageUp)", p.n - 1), label, btn(UI.down, "Next page (Alt+PageDown)", p.n + 1));
+  return nav;
 }
 
 // ------------------------------------------------------------------ status bar
@@ -355,12 +432,12 @@ export function updateStatus() {
       const head = s.selection.main.head;
       const line = s.doc.lineAt(head);
       const selLen = Math.abs(s.selection.main.to - s.selection.main.from);
-      right.push(`Ln ${line.number}, Col ${head - line.from + 1}${selLen ? ` (${selLen} selected)` : ""}`);
+      right.push(`Ln ${(line.number + lineOffsetOf(t)).toLocaleString()}, Col ${head - line.from + 1}${selLen ? ` (${selLen} selected)` : ""}`);
     }
     right.push(t.lang ?? "Plain Text");
     if (t.content?.kind === "text") {
       right.push(t.content.encoding + (t.content.lossy ? " (lossy)" : ""));
-      right.push(`${t.state.doc.lines.toLocaleString()} lines`);
+      right.push(`${(t.page ? t.page.index.totalLines : t.state.doc.lines).toLocaleString()} lines`);
       right.push(fmtSize(t.content.size));
     }
   }

@@ -1,7 +1,7 @@
 // Document symbols straight from the Lezer syntax tree (no language server).
 import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 
 export type Kind =
   | "function" | "method" | "class" | "interface" | "type" | "enum" | "struct" | "trait"
@@ -53,9 +53,11 @@ function findName(node: SyntaxNode, text: (n: SyntaxNode) => string, depth = 0):
   return null;
 }
 
-export function extractSymbols(state: EditorState, markdown: boolean): Sym[] {
+/** Symbols of a document. By default the whole document is parsed first (for up to 400 ms); with
+ *  `tree` given, the symbols of that tree (as far as it is parsed) are taken. */
+export function extractSymbols(state: EditorState, markdown: boolean, tree?: Tree): Sym[] {
   if (state.doc.length > 3_000_000) return [];
-  const tree = ensureSyntaxTree(state, state.doc.length, 400);
+  tree ??= ensureSyntaxTree(state, state.doc.length, 400) ?? undefined;
   if (!tree) return [];
   const doc = state.doc;
   const text = (n: SyntaxNode) => doc.sliceString(n.from, Math.min(n.to, n.from + 200));

@@ -1,6 +1,6 @@
 // Ctrl+P palette: fuzzy file finder (`name:42` jumps to a line), `@` symbol mode and `>` command mode.
 import { invoke } from "@tauri-apps/api/core";
-import { app, joinRoot, relPath, type Loc } from "./state";
+import { app, joinRoot, relPath, type Loc, type Tab } from "./state";
 import { isShown, jumpTo, view } from "./editor";
 import { currentSymbols, gotoSymbol } from "./outlineview";
 import { fuzzyMatch, KIND_LABEL, type Sym } from "./outline";
@@ -20,7 +20,9 @@ const palList = $("#palette-list");
 let palSeq = 0;
 let palSel = 0;
 let palHits: FuzzyHit[] = [];
-let palMode: "file" | "symbol" | "command" | "location" = "file";
+let palMode: "file" | "symbol" | "command" | "location" | "line" = "file";
+/** Line mode: the tab whose (whole-file) lines are asked for */
+let palLineTab: Tab | null = null;
 let palSyms: { sym: Sym; idx: number[] }[] = [];
 let palCmds: { cmd: Command; idx: number[]; recent: boolean }[] = [];
 /** Location mode: every place offered, and those matching the query */
@@ -30,7 +32,8 @@ const defaultPlaceholder = palInput.placeholder;
 /** Where the cursor was when symbol mode started: Escape goes back there, a pick records it in the history */
 let palOrigin: Loc | null = null;
 const palCount = () =>
-  palMode === "file" ? palHits.length : palMode === "symbol" ? palSyms.length : palMode === "location" ? palLocs.length : palCmds.length;
+  palMode === "file" ? palHits.length : palMode === "symbol" ? palSyms.length : palMode === "location" ? palLocs.length
+    : palMode === "line" ? (lineTarget() == null ? 0 : 1) : palCmds.length;
 // the newest query; Enter waits for it so a fast "type + Enter" picks from the right list
 let palPending: Promise<void> = Promise.resolve();
 const requery = () => { palPending = queryPalette(); };
@@ -47,6 +50,26 @@ export function openPalette(prefix = "") {
   palInput.placeholder = defaultPlaceholder;
   palInput.focus();
   requery();
+}
+
+/** Ask for a line of a large file shown a page at a time (Ctrl+G there): lines of the whole file. */
+export function openLinePrompt(t: Tab) {
+  if (!t.page) return;
+  pal.classList.remove("hidden");
+  palOrigin = null;
+  palMode = "line";
+  palLineTab = t;
+  palInput.value = "";
+  palInput.placeholder = `Go to line (1 to ${t.page.index.totalLines.toLocaleString()})`;
+  palInput.focus();
+  requery();
+}
+
+/** The line typed in line mode, if it is one of the file's. */
+function lineTarget(): number | null {
+  const n = Number(palInput.value.trim().replace(/[,_\s]/g, ""));
+  const total = palLineTab?.page?.index.totalLines ?? 0;
+  return Number.isInteger(n) && n >= 1 && n <= total ? n : null;
 }
 
 /** A list of places to pick from (filtered by path as you type); `title` shows in the empty input. */
@@ -101,6 +124,12 @@ function parsePaletteQuery() {
 }
 
 export async function queryPalette() {
+  if (palMode === "line") {
+    palSeq++;
+    palSel = 0;
+    renderPalette();
+    return;
+  }
   if (palMode === "location") {
     palSeq++;
     const q = palInput.value.trim();
@@ -186,6 +215,17 @@ function renderPalette() {
     });
     return;
   }
+  if (palMode === "line") {
+    const n = lineTarget();
+    if (n == null) {
+      palList.append(el("div", "pal-empty", palInput.value.trim() ? "Not a line of this file" : "Type a line number"));
+      return;
+    }
+    const row = el("div", "pal-item sel", `Go to line ${n.toLocaleString()}`);
+    row.onmousedown = (e) => { e.preventDefault(); choosePalette(0); };
+    palList.append(row);
+    return;
+  }
   if (palMode === "location") {
     if (!palLocs.length) {
       palList.append(el("div", "pal-empty", "No matching places"));
@@ -256,6 +296,13 @@ function choosePalette(i: number) {
     const c = palCmds[i]?.cmd;
     closePalette();
     if (c) { noteUsed(c.id); runCommand(c.id); }
+    return;
+  }
+  if (palMode === "line") {
+    const n = lineTarget();
+    const t = palLineTab;
+    closePalette();
+    if (n != null && t) openFile(t.path, { line: n });
     return;
   }
   if (palMode === "location") {

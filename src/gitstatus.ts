@@ -66,7 +66,8 @@ export async function refreshGit() {
 
 /** Refresh the changed-line markers of a tab. */
 export async function updateTabGit(t: Tab) {
-  if (!t.state || t.rev) return;
+  // a page of a large file: git's line numbers are the whole file's
+  if (!t.state || t.rev || t.page) return;
   const hunks = hasChanges(t.path) ? await invoke<Hunk[]>("git_diff", { path: t.path }) : [];
   if (!hunks.length && !t.hunks?.length) return;
   t.hunks = hunks;
@@ -114,6 +115,7 @@ async function refreshDiff(t: Tab) {
 /** Show or hide the changes of a working file against HEAD. */
 export async function setDiff(t: Tab, on: boolean) {
   if (t.rev || !t.state || !!t.diff === on) return;
+  if (on && t.page) return toast("Large files shown a page at a time can't be compared");
   const seq = nextSeq(t);
   let base: string | null = null;
   if (on) {
@@ -159,7 +161,7 @@ const blameKey = (t: Tab) => `${t.version}:${t.rev ? "" : app.gitHead}`;
 
 /** Fetch the blame of a tab's document, once per version (and HEAD). */
 export async function ensureBlame(t: Tab | null) {
-  if (!t?.state || !setting("git.blame") || t.state.doc.length > BIG_DOC) return;
+  if (!t?.state || t.page || !setting("git.blame") || t.state.doc.length > BIG_DOC) return;
   const code = app.gitFiles.get(t.path);
   // a file git has no history of yet: nothing to blame
   if (!t.rev && (!inRepo() || code === "U" || code === "A")) return;

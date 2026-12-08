@@ -4,6 +4,7 @@ import {
   highlightSpecialChars, highlightWhitespace, drawSelection,
 } from "@codemirror/view";
 import { EditorState, Compartment, Prec, type Extension, type StateEffect } from "@codemirror/state";
+import { lineOffset } from "./lineoffset";
 import { syntaxHighlighting, bracketMatching, foldGutter, foldKeymap } from "@codemirror/language";
 import { search, searchKeymap, highlightSelectionMatches, gotoLine } from "@codemirror/search";
 import { defaultKeymap } from "@codemirror/commands";
@@ -12,11 +13,16 @@ import { gitGutter } from "./gitgutter";
 import { blameField } from "./gitblame";
 import { indentGuides } from "./indentguides";
 import { defLinks } from "./deflink";
+import { stickyScroll } from "./sticky";
+import { showMinimap } from "@replit/codemirror-minimap";
 import { codeHighlighter, isDarkTheme } from "./theme";
 import { app, type Tab } from "./state";
 import { onSetting, setSetting, setting, type SettingKey } from "./settings";
 import { $, el } from "./util";
 import { UI } from "./icons";
+
+/** Documents above this many characters get no minimap */
+const BIG_MINIMAP = 2_000_000;
 
 // every colour is a CSS variable of the current theme (style.css), fonts come from settings (applyFont)
 const editorTheme = Prec.highest(EditorView.theme({
@@ -47,8 +53,14 @@ export let wrapOn = setting("editor.wordWrap");
 /** Extensions that follow settings. They live in each state (a compartment), brought up to date when shown.
  *  Built once per settings change: reusing the same instances keeps a tab switch from rebuilding plugins. */
 const prefsComp = new Compartment();
-const lineNumbersExt = lineNumbers();
+const lineNumbersExt = lineNumbers({ formatNumber: (n, state) => String(n + state.facet(lineOffset)) });
 const whitespaceExt = highlightWhitespace();
+/** Overview of the whole file at the right edge; left out for files too big to draw quickly */
+const minimapExt = showMinimap.compute(["doc"], (state) => state.doc.length > BIG_MINIMAP ? null : {
+  create: () => ({ dom: document.createElement("div") }),
+  displayText: "blocks",
+  showOverlay: "always",
+});
 const buildPrefs = (): Extension => [
   EditorView.darkTheme.of(isDarkTheme()),
   wrapOn ? EditorView.lineWrapping : [],
@@ -56,9 +68,14 @@ const buildPrefs = (): Extension => [
   setting("editor.lineNumbers") ? lineNumbersExt : [],
   setting("editor.indentGuides") ? indentGuides : [],
   setting("editor.renderWhitespace") ? whitespaceExt : [],
+  setting("editor.stickyScroll") ? stickyScroll(setting("editor.stickyScrollMaxLines")) : [],
+  setting("editor.minimap") ? minimapExt : [],
 ];
 let prefs = buildPrefs();
-const prefKeys: SettingKey[] = ["ui.theme", "editor.wordWrap", "editor.tabSize", "editor.lineNumbers", "editor.indentGuides", "editor.renderWhitespace"];
+const prefKeys: SettingKey[] = [
+  "ui.theme", "editor.wordWrap", "editor.tabSize", "editor.lineNumbers", "editor.indentGuides", "editor.renderWhitespace",
+  "editor.stickyScroll", "editor.stickyScrollMaxLines", "editor.minimap",
+];
 
 let onSelection = () => {};
 /** Called whenever the selection of the shown document changes. */
@@ -98,9 +115,13 @@ const common: Extension[] = [
 /** Holds the inline diff of a document (gitstatus.ts), empty when there is none */
 export const diffComp = new Compartment();
 
-/** Extensions for a document; `big` turns off the costlier extras; `diff` is the inline diff, if any. */
-export function extensions(lang: Extension | null, big: boolean, diff: Extension = []): Extension[] {
-  return [prefsComp.of(prefs), common, big ? [] : highlightSelectionMatches(), lang ?? [], diffComp.of(diff)];
+/** Extensions for a document; `big` turns off the costlier extras; `diff` is the inline diff, if any;
+ *  `offset` numbers the lines from offset + 1 (a page of a large file). */
+export function extensions(lang: Extension | null, big: boolean, diff: Extension = [], offset = 0): Extension[] {
+  return [
+    prefsComp.of(prefs), common, big ? [] : highlightSelectionMatches(), lang ?? [], diffComp.of(diff),
+    offset ? lineOffset.of(offset) : [],
+  ];
 }
 
 export const view = new EditorView({ parent: $("#editor"), state: EditorState.create({ extensions: extensions(null, false) }) });
@@ -188,5 +209,5 @@ export function jumpTo(line: number, c0 = 0, c1 = c0, focus = true) {
 export function cursorPos() {
   const head = view.state.selection.main.head;
   const l = view.state.doc.lineAt(head);
-  return { line: l.number, col: head - l.from + 1 };
+  return { line: l.number + view.state.facet(lineOffset), col: head - l.from + 1 };
 }

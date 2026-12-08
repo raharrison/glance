@@ -104,6 +104,27 @@ export const schema = {
     title: "Show whitespace",
     description: "Show spaces as dots and tabs as arrows.",
   }),
+  "editor.stickyScroll": bool(true, {
+    section: "Editor",
+    title: "Sticky scroll",
+    description: "Keep the first lines of the functions, classes and sections the top line is inside pinned "
+      + "at the top of the editor while scrolling. Click one to go there.",
+  }),
+  "editor.stickyScrollMaxLines": num(5, 1, 10, 1, {
+    section: "Editor",
+    title: "Sticky scroll lines",
+    description: "Most lines sticky scroll pins at the top.",
+  }),
+  "editor.minimap": bool(true, {
+    section: "Editor",
+    title: "Minimap",
+    description: "Show a small overview of the whole file at the right edge of the editor. Drag it to scroll.",
+  }),
+  "editor.fastScrollSensitivity": num(5, 2, 20, 1, {
+    section: "Editor",
+    title: "Fast scroll speed",
+    description: "How many times faster the mouse wheel scrolls with Ctrl held, in the editor and everywhere else.",
+  }),
   "tabs.preview": bool(true, {
     section: "Tabs",
     title: "Preview tabs",

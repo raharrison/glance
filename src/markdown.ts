@@ -6,11 +6,41 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightCode } from "@lezer/highlight";
-import { codeHighlighter } from "./theme";
+import { codeHighlighter, isDarkTheme } from "./theme";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { dirname, safeDecode, toast } from "./util";
 
 const marked = new Marked({ gfm: true });
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// Maths as on GitHub: $inline$ and $$ blocks $$ become placeholders that KaTeX fills in after
+// sanitizing (renderMath), so KaTeX only loads for documents that have maths.
+marked.use({
+  extensions: [
+    {
+      name: "mathBlock",
+      level: "block",
+      start: (src: string) => src.match(/^\$\$/m)?.index,
+      tokenizer(src: string) {
+        const m = /^\$\$([\s\S]+?)\$\$[ \t]*(?:\n|$)/.exec(src);
+        if (m) return { type: "mathBlock", raw: m[0], text: m[1].trim() };
+      },
+      renderer: (t) => `<div data-math="block">${escapeHtml(t.text as string)}</div>\n`,
+    },
+    {
+      name: "mathInline",
+      level: "inline",
+      start: (src: string) => { const i = src.indexOf("$"); return i < 0 ? undefined : i; },
+      tokenizer(src: string) {
+        // no space just inside the dollars and no digit right after the closing one ("$5 and $10")
+        const m = /^\$(?![\s$])((?:\\.|[^\\$\n])+?)(?<!\s)\$(?!\d)/.exec(src);
+        if (m) return { type: "mathInline", raw: m[0], text: m[1] };
+      },
+      renderer: (t) => `<span data-math="inline">${escapeHtml(t.text as string)}</span>`,
+    },
+  ],
+});
 
 export const isMarkdown = (name: string) => /\.(md|markdown|mdown|mkd|mdx)$/i.test(name);
 
@@ -30,8 +60,11 @@ const PURIFY = {
   FORBID_ATTR: ["style"],
   SANITIZE_NAMED_PROPS: true,
 };
+// Our own instance: the hook below must not reach other users of DOMPurify (Mermaid sanitizes its
+// diagrams with it, and they need their classes)
+const purify = DOMPurify(window);
 // app classes (hidden, toast, ...) must not be usable either; only marked's code languages survive
-DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
+purify.addHook("uponSanitizeAttribute", (node, data) => {
   if (data.attrName === "class" && !(node.nodeName === "CODE" && /^language-[\w+#.-]+$/.test(data.attrValue))) {
     data.keepAttr = false;
   }
@@ -81,11 +114,27 @@ async function highlightBlock(code: HTMLElement, lang: string) {
   code.replaceChildren(frag);
 }
 
+/** Lines (1-based) each top-level block starts on are marked with empty `<span data-line>` elements,
+ *  so the preview and the source can show the same place (previewTopLine / scrollPreviewToLine). */
+function parseWithLines(text: string): string {
+  const tokens = marked.lexer(text);
+  let line = 1;
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.type !== "space") {
+      const mark = `<span data-line="${line}"></span>`;
+      tokens.splice(i++, 0, { type: "html", block: true, pre: false, raw: "", text: mark });
+    }
+    for (let k = t.raw.indexOf("\n"); k >= 0; k = t.raw.indexOf("\n", k + 1)) line++;
+  }
+  return marked.parser(tokens);
+}
+
 export function renderMarkdown(container: HTMLElement, text: string, filePath: string, root: string | null) {
-  const raw = marked.parse(text, { async: false }) as string;
+  const raw = parseWithLines(text);
   const article = document.createElement("article");
   article.className = "markdown-body";
-  article.innerHTML = DOMPurify.sanitize(raw, PURIFY);
+  article.innerHTML = purify.sanitize(raw, PURIFY);
   container.replaceChildren(article);
 
   const used = new Map<string, number>();
@@ -115,9 +164,23 @@ export function renderMarkdown(container: HTMLElement, text: string, filePath: s
     wrap.append(t);
   });
 
+  // ```math blocks (GitHub) are maths too
+  article.querySelectorAll<HTMLElement>("pre > code.language-math").forEach((code) => {
+    const div = document.createElement("div");
+    div.dataset.math = "block";
+    div.textContent = code.textContent;
+    code.parentElement!.replaceWith(div);
+  });
+  const maths = [...article.querySelectorAll<HTMLElement>("[data-math]")];
+  // (what they replace changes height: the browser keeps the scrolled view in place, scroll anchoring)
+  if (maths.length) renderMath(maths);
+  const diagrams = [...article.querySelectorAll<HTMLElement>("pre > code.language-mermaid")];
+  if (diagrams.length) renderDiagrams(diagrams);
+
   article.querySelectorAll<HTMLElement>("pre > code").forEach((code) => {
     const m = code.className.match(/language-([\w+#.-]+)/);
     const pre = code.parentElement!;
+    if (m?.[1] === "mermaid") return; // becomes a diagram
     if (m) {
       pre.dataset.lang = m[1];
       highlightBlock(code, m[1]);
@@ -142,4 +205,90 @@ export function scrollToAnchor(container: HTMLElement, anchor: string) {
     const target = container.querySelector(`[id="${v}"], [name="${v}"]`);
     if (target) return target.scrollIntoView({ block: "start" });
   }
+}
+
+/** Fill maths placeholders with KaTeX (loaded the first time a document has maths). */
+async function renderMath(els: HTMLElement[]) {
+  let katex: typeof import("katex").default;
+  try {
+    [{ default: katex }] = await Promise.all([import("katex"), import("katex/dist/katex.min.css")]);
+  } catch (e) {
+    return toast(`Could not load KaTeX: ${e}`);
+  }
+  for (const el of els) {
+    if (!el.isConnected) return; // the document was shown again or closed
+    // KaTeX's own sanitizing: no \href / \url and the like (trust: false), errors shown in place
+    katex.render(el.textContent ?? "", el, { displayMode: el.dataset.math === "block", throwOnError: false });
+  }
+}
+
+let diagramSeq = 0;
+
+/** Replace ```mermaid blocks with their diagrams (Mermaid loads the first time one is shown). */
+async function renderDiagrams(codes: HTMLElement[]) {
+  let mermaid: typeof import("mermaid").default;
+  try {
+    ({ default: mermaid } = await import("mermaid"));
+  } catch (e) {
+    return toast(`Could not load Mermaid: ${e}`);
+  }
+  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: isDarkTheme() ? "dark" : "default" });
+  for (const code of codes) {
+    const pre = code.parentElement;
+    if (!pre?.isConnected) return;
+    const id = `mermaid-diagram-${++diagramSeq}`;
+    try {
+      // strict: Mermaid sanitizes the labels and leaves out scripts and click handlers
+      const { svg } = await mermaid.render(id, code.textContent ?? "");
+      if (!pre.isConnected) return;
+      const box = document.createElement("div");
+      box.className = "mermaid-diagram";
+      box.innerHTML = svg;
+      pre.replaceWith(box);
+    } catch (e) {
+      const note = document.createElement("div");
+      note.className = "mermaid-error";
+      note.textContent = `Diagram error: ${e instanceof Error ? e.message : e}`;
+      pre.after(note);
+    } finally {
+      // the scratch element Mermaid leaves in the page when a diagram fails
+      document.getElementById(`d${id}`)?.remove();
+    }
+  }
+}
+
+/** Markers of the source lines of the rendered blocks, top to bottom. */
+const lineMarks = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>("[data-line]")];
+
+/** The source line (fractional: part way through a block) at the top of the scrolled preview. */
+export function previewTopLine(container: HTMLElement): number | null {
+  const marks = lineMarks(container);
+  if (!marks.length) return null;
+  const top = container.scrollTop;
+  let i = -1;
+  while (i + 1 < marks.length && marks[i + 1].offsetTop <= top + 1) i++;
+  if (i < 0) return 1;
+  const a = marks[i];
+  const b = marks[i + 1];
+  const la = Number(a.dataset.line);
+  const lb = b ? Number(b.dataset.line) : la + 1;
+  const ya = a.offsetTop;
+  const yb = b ? b.offsetTop : container.scrollHeight;
+  return la + ((lb - la) * (top - ya)) / Math.max(1, yb - ya);
+}
+
+/** Scroll the preview so that source line `line` (fractional) is at the top. */
+export function scrollPreviewToLine(container: HTMLElement, line: number) {
+  const marks = lineMarks(container);
+  if (!marks.length) return;
+  let i = -1;
+  while (i + 1 < marks.length && Number(marks[i + 1].dataset.line) <= line) i++;
+  if (i < 0) { container.scrollTop = 0; return; }
+  const a = marks[i];
+  const b = marks[i + 1];
+  const la = Number(a.dataset.line);
+  const lb = b ? Number(b.dataset.line) : la + 1;
+  const ya = a.offsetTop;
+  const yb = b ? b.offsetTop : container.scrollHeight;
+  container.scrollTop = ya + ((yb - ya) * (line - la)) / Math.max(1, lb - la);
 }

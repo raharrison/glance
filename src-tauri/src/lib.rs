@@ -12,6 +12,7 @@ mod external;
 mod startup;
 mod git;
 mod defs;
+mod pages;
 mod search;
 mod store;
 mod watch;
@@ -208,7 +209,10 @@ pub(crate) enum FileContent {
     Binary { size: u64 },
     /// Displayed straight from disk through the asset protocol
     Image { size: u64 },
-    Large { size: u64 },
+    /// Shown by the webview's own PDF viewer, from disk through the asset protocol
+    Pdf { size: u64 },
+    /// Too big to read at once: shown a page at a time (text) or as hex (`binary`), see pages.rs
+    Large { size: u64, binary: bool },
 }
 
 fn is_image(ext: &str) -> bool {
@@ -239,8 +243,12 @@ async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
         return Ok(FileContent::Image { size });
     }
 
+    if ext == "pdf" && !force {
+        return Ok(FileContent::Pdf { size });
+    }
+
     if size > MAX_TEXT_BYTES && !force {
-        return Ok(FileContent::Large { size });
+        return Ok(FileContent::Large { size, binary: pages::looks_binary(&p).map_err(|e| e.to_string())? });
     }
     let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
     Ok(decode_text(&bytes, size, force))
@@ -351,6 +359,10 @@ window.__GLANCE_ROOT__ = {root};", store.boot_script());
             search::search,
             search::cancel_search,
             defs::find_definitions,
+            pages::read_bytes,
+            pages::page_index,
+            pages::read_page,
+            pages::file_stamp,
             git::git_status,
             git::git_diff,
             git::git_show,

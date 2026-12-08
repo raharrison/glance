@@ -3,11 +3,11 @@ import { openSearchPanel, gotoLine } from "@codemirror/search";
 import { command } from "./commands";
 import { app, relPath } from "./state";
 import { isShown, view } from "./editor";
-import { closeTab, closeTabs, cycleTab, keepOpen } from "./tabs";
+import { closeTab, closeTabs, cycleTab, keepOpen, showPage } from "./tabs";
 import { setRichMode, toggleWrap } from "./views";
 import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
 import { focusSearch, nextResult } from "./search";
-import { openPalette } from "./palette";
+import { openLinePrompt, openPalette } from "./palette";
 import { openInEditor, openTerminal, revealInExplorer } from "./editors";
 import { pickFolder } from "./project";
 import { navigate, reopenClosed } from "./session";
@@ -21,6 +21,7 @@ import { gotoChange, inRepo, toggleDiff } from "./gitstatus";
 import { openChange } from "./gitview";
 import { openFile } from "./tabs";
 import { goToDefinition } from "./definition";
+import { setFollow } from "./follow";
 
 const hasTab = () => !!app.active;
 const hasRoot = () => !!app.root;
@@ -37,8 +38,18 @@ command({
   run: () => {
     const t = app.active!;
     if (t.rich?.mode === "preview") setRichMode(t, "source", false);
-    gotoLine(view);
+    // a large file: lines of the whole file, which may be on another page
+    if (t.page) openLinePrompt(t);
+    else gotoLine(view);
   },
+});
+command({
+  id: "view.nextPage", category: "View", title: "Next Page of Large File", keys: ["Alt+PageDown"],
+  when: () => !!app.active?.page, run: () => showPage(app.active!, app.active!.page!.n + 1),
+});
+command({
+  id: "view.previousPage", category: "View", title: "Previous Page of Large File", keys: ["Alt+PageUp"],
+  when: () => !!app.active?.page, run: () => showPage(app.active!, app.active!.page!.n - 1),
 });
 command({
   id: "editor.gotoDefinition", category: "Go", title: "Go to Definition", keys: ["F12"], when: () => editorShown() && hasRoot(),
@@ -119,6 +130,10 @@ command({ id: "view.files", category: "View", title: "Show Files", keys: ["Ctrl+
 command({ id: "view.outline", category: "View", title: "Show Outline", run: () => showSideView("outline") });
 command({ id: "view.toggleSidebar", category: "View", title: "Toggle Sidebar", keys: ["Ctrl+B"], run: () => toggleSidebar() });
 command({ id: "view.collapseFolders", category: "View", title: "Collapse All Folders", when: hasRoot, run: () => tree.collapseAll() });
+command({
+  id: "view.toggleFollow", category: "View", title: "Toggle Follow File End (tail -f)",
+  when: () => !!app.active?.state && !app.active.rev, run: () => setFollow(app.active!, !app.active!.follow),
+});
 command({ id: "view.toggleWordWrap", category: "View", title: "Toggle Word Wrap", keys: ["Alt+Z"], run: () => toggleWrap() });
 const toggle = (k: "editor.lineNumbers" | "editor.indentGuides" | "editor.renderWhitespace") => () => setSetting(k, !setting(k));
 command({ id: "view.toggleLineNumbers", category: "View", title: "Toggle Line Numbers", run: toggle("editor.lineNumbers") });

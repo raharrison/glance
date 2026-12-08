@@ -9,6 +9,7 @@ import { app, relPath, type FileContent, type Loc, type Tab } from "./state";
 import { clearEditor, extensions, jumpTo, liveState, view } from "./editor";
 import { reopenFindPanel, resultQueryOf, setResultQuery } from "./find";
 import { MODE_SETTING, richKind } from "./rich";
+import { lineOffsetOf, pageCount, pageOfLine, readIndex, readPage, type PageIndex, type Paging } from "./pager";
 import { renderCrumbs, renderMain, saveRichScroll, showAnchor, updateStatus } from "./views";
 import { renderOutline } from "./outlineview";
 import { diffBase, diffExtension, ensureBlame, loadMerge, updateTabGit } from "./gitstatus";
@@ -48,6 +49,21 @@ async function loadTab(tab: Tab): Promise<boolean> {
   } catch (e) {
     error = String(e);
   }
+  // too big to read at once: a page of it (not for versions from git: they are not on disk)
+  let paging: Paging | undefined;
+  if (content?.kind === "large" && !content.binary && !rev) {
+    try {
+      // a followed file grows at the end: only its end is read again (not when it got shorter)
+      const index = await readIndex(tab.path, tab.follow ? tab.page?.index : undefined);
+      const n = Math.max(0, Math.min(pageCount(index) - 1, wantedPage(tab, index)));
+      const text = await readPage(tab.path, index, n);
+      paging = { index, n };
+      content = { kind: "text", content: text, size: content.size, lossy: false, encoding: "UTF-8" };
+    } catch (e) {
+      [content, error] = [undefined, String(e)];
+    }
+  }
+  tab.pageWant = undefined;
   let state: EditorState | undefined;
   let lang: string | undefined;
   let base: string | null = null;
@@ -65,7 +81,8 @@ async function loadTab(tab: Tab): Promise<boolean> {
     if (big) base = null;
     if (base != null) await loadMerge();
     const diff = base != null ? diffExtension(base, !!rev) : [];
-    state = EditorState.create({ doc: text, extensions: extensions(support, big, diff) });
+    const offset = paging ? paging.index.lines[paging.n] - 1 : 0;
+    state = EditorState.create({ doc: text, extensions: extensions(support, big, diff, offset) });
     content.content = ""; // the doc lives in the editor state now
   }
   if (seq !== tab.loadSeq) return false;
@@ -73,7 +90,7 @@ async function loadTab(tab: Tab): Promise<boolean> {
   // the views still show the previous version: make them pick up the new one
   if (app.shownTab === tab) app.shownTab = null;
   if (app.shownRich === tab) app.shownRich = null;
-  Object.assign(tab, { content, error, state, lang, topPos: undefined, hunks: undefined });
+  Object.assign(tab, { content, error, state, lang, topPos: undefined, hunks: undefined, page: paging });
   tab.version++;
   const kind = state && !tab.rich ? richKind(tab.name) : null;
   if (kind) {
@@ -82,6 +99,29 @@ async function loadTab(tab: Tab): Promise<boolean> {
   }
   if (state) updateTabGit(tab);
   return true;
+}
+
+/** The page of a large file to read: the one asked for, the last when following the file, the one
+ *  shown, or the one a restored position is on. */
+function wantedPage(tab: Tab, index: PageIndex): number {
+  if (tab.pageWant != null) return tab.pageWant;
+  if (tab.follow) return pageCount(index) - 1;
+  if (tab.page) return tab.page.n;
+  return tab.restore?.line != null ? pageOfLine(index, tab.restore.line) : 0;
+}
+
+/** Show page `n` of a paged tab, at its top. */
+export async function showPage(t: Tab, n: number) {
+  if (!t.page || n < 0 || n >= pageCount(t.page.index) || n === t.page.n) return;
+  if (app.active === t) recordNav();
+  t.pageWant = n;
+  if (!(await loadTab(t)) || !app.tabs.includes(t)) return;
+  if (app.active === t) {
+    renderMain(true);
+    renderCrumbs();
+    renderOutline();
+    updateStatus();
+  }
 }
 
 /** Load a tab again, e.g. after "Open anyway". */
@@ -99,6 +139,11 @@ export async function reloadTab(t: Tab) {
   const head = shown ? view.state.selection.main.head : (t.state?.selection.main.head ?? 0);
   const top = shown ? view.lineBlockAtHeight(view.scrollDOM.scrollTop).from : (t.topPos ?? 0);
   const findOpen = shown && searchPanelOpen(view.state);
+  // the end was in view, or the tab follows the file: keep the end in view, like a terminal
+  const sc = view.scrollDOM;
+  const atEnd = !!t.follow || (shown && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4);
+  // a large file at the end of its last page: the new last page (the file may have grown pages)
+  if (atEnd && t.page && t.page.n === pageCount(t.page.index) - 1) t.pageWant = Number.MAX_SAFE_INTEGER;
   saveRichScroll(t);
 
   if (!(await loadTab(t)) || !app.tabs.includes(t)) return;
@@ -111,11 +156,13 @@ export async function reloadTab(t: Tab) {
       const rq = resultQueryOf(old);
       if (rq) effects.push(setResultQuery.of(rq));
     }
-    t.state = t.state.update({ selection: { anchor: Math.min(head, len) }, effects }).state;
-    t.topPos = Math.min(top, len);
+    t.state = t.state.update({ selection: { anchor: t.follow ? len : Math.min(head, len) }, effects }).state;
+    const doc = t.state.doc;
+    t.topPos = atEnd ? doc.line(Math.max(1, doc.lines - 60)).from : Math.min(top, len);
   }
   if (app.active === t) {
     renderMain(true);
+    if (atEnd && app.shownTab === t) view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.length, { y: "end" }) });
     if (findOpen && app.shownTab === t) reopenFindPanel(view);
     renderCrumbs();
     renderOutline();
@@ -133,7 +180,9 @@ export function captureLoc(t: Tab): Loc {
     const head = st.selection.main.head;
     const l = st.doc.lineAt(head);
     const topPos = app.shownTab === t ? view.lineBlockAtHeight(view.scrollDOM.scrollTop).from : (t.topPos ?? 0);
-    Object.assign(loc, { line: l.number, col: head - l.from, top: st.doc.lineAt(Math.min(topPos, st.doc.length)).number });
+    // whole-file lines (a page of a large file starts part way in)
+    const off = lineOffsetOf(t);
+    Object.assign(loc, { line: l.number + off, col: head - l.from, top: st.doc.lineAt(Math.min(topPos, st.doc.length)).number + off });
   }
   if (t.rich) {
     saveRichScroll(t);
@@ -151,8 +200,22 @@ export function applyLoc(t: Tab, loc: Loc) {
   }
   const st = liveState(t);
   if (!st || loc.line == null) return;
+  // a large file: the place may be on another page
+  if (t.page) {
+    const n = pageOfLine(t.page.index, loc.line);
+    if (n !== t.page.n) {
+      t.pageWant = n;
+      loadTab(t).then((ok) => {
+        if (!ok || !app.tabs.includes(t)) return;
+        applyLoc(t, loc);
+        if (app.active === t) { renderMain(); renderCrumbs(); renderOutline(); updateStatus(); }
+      });
+      return;
+    }
+  }
+  const off = lineOffsetOf(t);
   const doc = st.doc;
-  const clamp = (n: number) => Math.max(1, Math.min(Math.round(n), doc.lines));
+  const clamp = (n: number) => Math.max(1, Math.min(Math.round(n - off), doc.lines));
   const ln = doc.line(clamp(loc.line));
   const head = Math.min(ln.from + (loc.col ?? 0), ln.to);
   const top = doc.line(clamp(loc.top ?? loc.line)).from;
@@ -240,10 +303,20 @@ export async function openFile(path: string, opts: OpenOpts = {}) {
   if (opts.line != null && tab.rich) tab.rich.mode = "source";
   // a jump within the shown file is a history step too
   if (opts.line != null && tab === app.active && !opts.noHistory) recordNav();
-  activate(tab, opts.line == null, !opts.noHistory);
+  // a large file: the line (of the whole file) may be on another page
+  let line = opts.line;
+  if (line != null && tab.page) {
+    const n = pageOfLine(tab.page.index, line);
+    if (n !== tab.page.n) {
+      tab.pageWant = n;
+      if (!(await loadTab(tab)) || seq !== openSeq || !app.tabs.includes(tab)) return;
+    }
+    line -= lineOffsetOf(tab);
+  }
+  activate(tab, line == null, !opts.noHistory);
   if (tab.state && app.shownTab === tab) {
-    view.dispatch({ effects: setResultQuery.of(opts.line != null ? app.resultQuery : null) });
-    if (opts.line != null) jumpTo(opts.line, opts.c0, opts.c1, opts.focus ?? true);
+    view.dispatch({ effects: setResultQuery.of(line != null ? app.resultQuery : null) });
+    if (line != null) jumpTo(line, opts.c0, opts.c1, opts.focus ?? true);
   }
   if (opts.anchor) showAnchor(tab, opts.anchor);
 }

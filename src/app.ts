@@ -17,6 +17,7 @@ import { flushStore } from "./store";
 import { initZoom } from "./zoom";
 import { handleKey } from "./commands";
 import "./actions";
+import "./fastscroll";
 import { $ } from "./util";
 import { mark } from "./startup";
 
@@ -26,7 +27,7 @@ onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleSave();
 
 // cursor and scroll positions are part of the saved session
 view.scrollDOM.addEventListener("scroll", () => scheduleSave(), { passive: true });
-$("#rich-view").addEventListener("scroll", () => scheduleSave(), { passive: true });
+$("#rich-view").addEventListener("scroll", () => { scheduleSave(); scheduleOutlineSync(); }, { passive: true });
 
 // the backend holds the window open until everything is saved (or a short timeout passes)
 listen("close-requested", async () => {
