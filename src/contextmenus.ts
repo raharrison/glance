@@ -9,6 +9,8 @@ import { searchFor, searchInFolder } from "./search";
 import { openPalette } from "./palette";
 import { openInEditor, preferredEditor } from "./editors";
 import { showMenu, type MenuItem } from "./menu";
+import { reopenClosed } from "./session";
+import { setSetting, setting } from "./settings";
 import { basename, copyText, dirname, toast, winPath } from "./util";
 
 const editorName = () => preferredEditor()?.name ?? "Editor";
@@ -37,6 +39,22 @@ export function treeMenu(path: string, isDir: boolean, x: number, y: number) {
   showMenu(x, y, items);
 }
 
+const previewToggle = (): MenuItem => ({
+  label: "Preview Tabs",
+  checked: setting("tabs.preview"),
+  action: () => setSetting("tabs.preview", !setting("tabs.preview")),
+});
+
+/** Right-click on the empty part of the tab bar. */
+export function tabBarMenu(x: number, y: number) {
+  showMenu(x, y, [
+    { label: "Reopen Closed Tab", shortcut: "Ctrl+Shift+T", action: () => reopenClosed() },
+    { label: "Close All", disabled: !app.tabs.length, action: () => closeTabs(app.tabs) },
+    "sep",
+    previewToggle(),
+  ]);
+}
+
 export function tabMenu(t: Tab, x: number, y: number) {
   const tabs = app.tabs;
   const i = tabs.indexOf(t);
@@ -55,6 +73,8 @@ export function tabMenu(t: Tab, x: number, y: number) {
     { label: "Reveal in Explorer View", shortcut: "Alt+L", action: () => revealInTree(t.path) },
     { label: "Reveal in File Explorer", action: () => revealInExplorer(t.path) },
     { label: `Open in ${editorName()}`, action: () => { activate(t); openInEditor(t.path); } },
+    "sep",
+    previewToggle(),
   );
   showMenu(x, y, items);
 }

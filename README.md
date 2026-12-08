@@ -12,13 +12,31 @@ Open a folder directly:
 
     codeview.exe C:\path\to\project
 
-Or use the Open button (Ctrl+O), or drop a folder onto the window. The last folder is reopened on start.
+Or use the Open button (Ctrl+O), or drop a folder onto the window. The last folder is reopened on start,
+with its open tabs, cursor and scroll positions and expanded folders. Recent folders are listed on the
+welcome screen and when you click the folder name at the top of the tree.
+
+## Settings and saved state
+
+Stored as JSON files (written by `src-tauri/src/store.rs`):
+
+- `%APPDATA%\local.codeview.viewer\settings.json`: preferences, only the ones changed from their default,
+  e.g. `{ "tabs.preview": false }`. Every setting is declared in `src/settings.ts`.
+- `%LOCALAPPDATA%\local.codeview.viewer\state.json`: recent folders, sidebar width.
+- `%LOCALAPPDATA%\local.codeview.viewer\sessions\<folder>-<hash>.json`: per folder: open tabs, cursor and
+  scroll positions, expanded folders, recently opened files.
+
+Set `CODEVIEW_DATA_DIR` to keep all of them in another folder (for test runs).
+A file that is not valid JSON is moved aside to `*.json.bad` and reported.
 
 ## Keys
 
 | Key | Action |
 |---|---|
-| Ctrl+P | Go to file (fuzzy). `name:42` jumps to line 42 |
+| Ctrl+P | Go to file (fuzzy, recently opened files first). `name:42` jumps to line 42 |
+| Alt+Left / Alt+Right | Go back / forward (also mouse buttons 4 / 5) |
+| Ctrl+Shift+T | Reopen closed tab |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
 | Ctrl+Shift+F | Search in files (ripgrep engine). Uses the selection if any |
 | Ctrl+Shift+E | File tree |
 | Ctrl+F / Ctrl+G | Find in file / go to line |
@@ -33,7 +51,7 @@ Or use the Open button (Ctrl+O), or drop a folder onto the window. The last fold
 | Alt+Z | Toggle word wrap |
 
 Single-click opens a file in a preview tab (italic) that gets replaced by the next one.
-Double-click a file or tab to keep it open.
+Double-click a file or tab to keep it open. Turn preview tabs off from the right-click menu of a tab or the tab bar.
 
 The tree supports arrow keys, Enter, Space, Home/End and type-to-jump.
 Markdown files open in a rendered preview (local images, relative links, highlighted code blocks); toggle to source in the top-right.
@@ -43,10 +61,14 @@ File icons: [material-icon-theme](https://github.com/material-extensions/vscode-
 ## Layout
 
 - `src-tauri/src/lib.rs`: backend. Tree listing, file index, fuzzy find (nucleo), search (grep crates), file reading.
-  `watch.rs` (live reload), `git.rs` (status + diff hunks), `external.rs` (editors, terminal).
-- `src/main.ts`: entry point. Global keys, live reload events, drag and drop, boot.
+  `watch.rs` (live reload), `git.rs` (status + diff hunks), `external.rs` (editors, terminal),
+  `store.rs` (settings, state and session files; saving before the window closes).
+- `src/app.ts`: global keys, live reload events, drag and drop, boot.
 - `src/state.ts`: shared state (`app`) and the `Tab` type. `src/editor.ts`: the CodeMirror view.
 - `src/tabs.ts` (open / load / reload / close), `src/views.ts` (content area, breadcrumbs, status bar).
 - `src/sidebar.ts` + `src/tree.ts` (file tree), `src/search.ts`, `src/outlineview.ts`, `src/palette.ts`.
+- `src/main.ts` loads settings and state (`src/store.ts`), then starts the app (`src/app.ts`).
+- `src/settings.ts` (preferences schema and access), `src/session.ts` (back/forward, closed tabs, recent files
+  and folders, saved sessions), `src/zoom.ts`.
 - `src/project.ts` (open folder), `src/gitstatus.ts`, `src/editors.ts`, `src/contextmenus.ts`.
 - `src/markdown.ts`, `src/find.ts`, `src/outline.ts`, `src/gitgutter.ts`, `src/menu.ts`, `src/icons.ts`, `src/style.css`.

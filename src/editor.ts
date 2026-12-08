@@ -11,6 +11,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { createFindPanel, jumpField, setJump, resultHighlight, resultQueryOf, setResultQuery } from "./find";
 import { gitGutter } from "./gitgutter";
 import { app, type Tab } from "./state";
+import { onSetting, setSetting, setting } from "./settings";
 import { $, el } from "./util";
 import { UI } from "./icons";
 
@@ -32,7 +33,7 @@ const editorTheme = Prec.highest(EditorView.theme({
 }, { dark: true }));
 
 const wrapComp = new Compartment();
-export let wrapOn = localStorage.getItem("wrap") === "1";
+export let wrapOn = setting("editor.wordWrap");
 const wrapExt = () => (wrapOn ? EditorView.lineWrapping : []);
 
 let onSelection = () => {};
@@ -93,11 +94,12 @@ export function clearEditor() {
   view.setState(blank);
 }
 
-export function setWrap(on: boolean) {
+export const setWrap = (on: boolean) => setSetting("editor.wordWrap", on);
+
+onSetting("editor.wordWrap", (on) => {
   wrapOn = on;
-  localStorage.setItem("wrap", on ? "1" : "0");
   view.dispatch({ effects: wrapComp.reconfigure(wrapExt()) });
-}
+});
 
 /** The tab is in the editor (not in markdown preview, image view, ...). */
 export const isShown = (t: Tab | null): t is Tab => !!t && app.shownTab === t;

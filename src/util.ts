@@ -19,12 +19,25 @@ export const fmtSize = (n: number) =>
 /** decodeURIComponent that leaves malformed input (a stray "%") as it is. */
 export const safeDecode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
-export function toast(msg: string) {
+/**
+ * A queue for async jobs that must not overlap (e.g. writes of the same file): each job starts
+ * when the previous one has finished, failed or not.
+ */
+export function serial() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(job: () => Promise<T>): Promise<T> => {
+    const p = last.then(job, job);
+    last = p.catch(() => {});
+    return p;
+  };
+}
+
+export function toast(msg: string, ms = 1800) {
   document.querySelectorAll(".toast").forEach((t) => t.remove());
   const t = el("div", "toast", msg);
   document.body.append(t);
-  setTimeout(() => t.classList.add("out"), 1800);
-  setTimeout(() => t.remove(), 2200);
+  setTimeout(() => t.classList.add("out"), ms);
+  setTimeout(() => t.remove(), ms + 400);
 }
 
 export async function copyText(text: string, what: string) {

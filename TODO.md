@@ -2,19 +2,13 @@
 
 ## Tabs and windows
 
-- [ ] Setting to turn off preview tabs (every click opens a real tab)
 - [ ] Drag to reorder tabs
 - [ ] Pin tabs
-- [ ] Reopen closed tab (`Ctrl+Shift+T`)
-- [ ] Restore open tabs, scroll positions and expanded folders per project on restart
 - [ ] Multiple projects: project switcher / tabs for several roots, or one window per folder
 - [ ] Split view: two files side by side (and diff two files)
 
 ## Navigation
 
-- [ ] Back / forward history (`Alt+Left` / `Alt+Right`, mouse buttons 4/5)
-- [ ] Recent files at the top of `Ctrl+P` when the query is empty
-- [ ] Recent folders on the welcome screen and in a menu
 - [ ] "Open with codeview" in the Explorer right-click menu (registry entry / small installer script)
 - [ ] Go to definition by text: `Ctrl+click` an identifier to search for its definition across the project
 - [ ] Bookmarks (toggle with `Ctrl+F2`, list in sidebar)
@@ -40,7 +34,7 @@
 - [ ] Search history in the search box
 - [ ] Show context lines around results, collapse/expand all
 - [ ] Search inside ignored files toggle
-- [ ] Fuzzy file finder: match on path segments, prefer recently opened files
+- [ ] Fuzzy file finder: match on path segments
 
 ## Git
 
@@ -51,16 +45,25 @@
 
 ## Settings and polish
 
-- [ ] Settings panel: UI/editor font and size, tab size, theme, preview tab behaviour, editor for "open in editor"
+- [ ] Settings panel built from the schema in `src/settings.ts`: UI/editor font and size, tab size, theme
+- [ ] Reload settings.json when it is edited outside the app
 - [ ] Light theme and a couple of alternative dark themes
-- [ ] Zoom (`Ctrl+=` / `Ctrl+-`)
 - [ ] Command palette (`Ctrl+Shift+P`) listing every action
-- [ ] Remember window size and position
 - [ ] Single-instance: opening a second folder reuses / adds to the running app
 - [ ] Startup time profiling; lazy-load the icon set and language grammars
 - [ ] Installer (MSI / NSIS via `tauri build` bundling) and auto-update
 
 ## Done
+
+- [x] Settings and state in JSON files (settings.json, state.json, per-folder sessions) instead of localStorage, with a typed settings schema
+- [x] Setting to turn off preview tabs (`tabs.preview`, toggle in the tab / tab bar menu)
+- [x] Back / forward history (`Alt+Left` / `Alt+Right`, mouse buttons 4/5), symbol picks included; Escape in `@` mode restores the cursor
+- [x] Reopen closed tab (`Ctrl+Shift+T`) at its cursor position
+- [x] Restore open tabs, cursor/scroll positions and expanded folders per project on restart (tabs load lazily)
+- [x] Recent files at the top of `Ctrl+P` when the query is empty, and boosted in fuzzy results
+- [x] Recent folders on the welcome screen and in a menu on the folder name
+- [x] Zoom (`Ctrl+=` / `Ctrl+-` / `Ctrl+0`), remembered
+- [x] Remember window size and position (tauri-plugin-window-state)
 
 - [x] Live reload: folder watcher refreshes tree, index, git status and open files (keeps cursor/scroll)
 - [x] Git: status colours + badges in tree and tabs, branch in status bar, added/modified/deleted gutter markers

@@ -10,7 +10,8 @@ import { tree } from "./sidebar";
 import { resetSearch } from "./search";
 import { refreshGit, resetGit } from "./gitstatus";
 import { paletteOpen, queryPalette } from "./palette";
-import { $, basename } from "./util";
+import { addRecentRoot, leaveRoot, removeRecentRoot, restoreSession } from "./session";
+import { $, basename, toast } from "./util";
 
 let rootSeq = 0;
 
@@ -29,20 +30,31 @@ export async function setRoot(path: string): Promise<boolean> {
     return false;
   }
   if (seq !== rootSeq) return true; // another folder was opened meanwhile
+  leaveRoot();
   app.root = r;
-  localStorage.setItem("lastRoot", r);
+  addRecentRoot(r);
   closeAllTabs();
   const name = basename(r) || r;
   $("#root-name").textContent = name;
-  $("#root-name").title = r;
+  $("#root-name").title = `${r}\nClick for recent folders`;
   getCurrentWindow().setTitle(`${name} - codeview`).catch(() => {});
   resetSearch();
   resetGit();
+  activate(null, true, false);
   await tree.setRoot(r);
   if (seq !== rootSeq) return true;
-  activate(null);
+  await restoreSession(r, () => seq === rootSeq);
+  if (seq !== rootSeq) return true;
   refreshGit();
   return true;
+}
+
+/** Open a folder from the recent list, dropping it from the list if it is gone. */
+export async function openRecentRoot(path: string) {
+  if (await setRoot(path)) return true;
+  removeRecentRoot(path);
+  toast(`Folder not found: ${path}`);
+  return false;
 }
 
 export async function pickFolder() {

@@ -9,6 +9,18 @@ export type FileContent =
   | { kind: "image"; size: number } // shown from disk via the asset protocol
   | { kind: "large"; size: number };
 
+/** A place in a file: for back/forward, reopening closed tabs and restoring sessions. */
+export type Loc = {
+  path: string;
+  /** Cursor line (1-based) and column (0-based); absent for files without text */
+  line?: number;
+  col?: number;
+  /** First visible line */
+  top?: number;
+  md?: "preview" | "source";
+  mdScroll?: number;
+};
+
 export type Tab = {
   path: string;
   name: string;
@@ -29,6 +41,8 @@ export type Tab = {
   force?: boolean;
   /** Bumped on every reload (cache buster for images) */
   version: number;
+  /** Where to put cursor and scroll once the first load finishes (restored or reopened tabs) */
+  restore?: Loc;
 };
 
 export const app = {

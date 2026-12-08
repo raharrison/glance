@@ -37,6 +37,8 @@ export class FileTree {
   private refreshing: Promise<void> | null = null;
   private refreshAgain = false;
   showIgnored = false;
+  /** Called when folders are expanded / collapsed or the tree scrolls */
+  onChange: () => void = () => {};
   /** git status letter per file, and the strongest status per ancestor folder */
   private gitFiles = new Map<string, string>();
   private gitDirs = new Map<string, string>();
@@ -48,7 +50,7 @@ export class FileTree {
   ) {
     host.tabIndex = 0;
     host.append(this.spacer);
-    host.addEventListener("scroll", () => this.schedule());
+    host.addEventListener("scroll", () => { this.schedule(); this.onChange(); });
     new ResizeObserver(() => this.schedule()).observe(host);
     host.addEventListener("keydown", (e) => this.onKey(e));
     this.spacer.addEventListener("click", (e) => {
@@ -130,6 +132,7 @@ export class FileTree {
     this.flat = out;
     this.spacer.style.height = `${out.length * ROW}px`;
     this.render();
+    this.onChange();
   }
 
   private schedule() {
@@ -382,6 +385,33 @@ export class FileTree {
     this.focus = this.flat.find((n) => n.path === focusPath) ?? null;
     this.render();
   }
+
+  /** Paths of the expanded folders, parents before children. */
+  expandedPaths(): string[] {
+    const out: string[] = [];
+    const walk = (n: Node) => { for (const c of n.children ?? []) if (c.expanded) { out.push(c.path); walk(c); } };
+    if (this.root) walk(this.root);
+    return out;
+  }
+
+  /** Expand the given folders (those whose parents are expanded too); unknown paths are ignored. */
+  async expandPaths(paths: string[]) {
+    const root = this.root;
+    if (!root || !paths.length) return;
+    const want = new Set(paths);
+    const go = async (n: Node): Promise<void> => {
+      await Promise.all(
+        (n.children ?? [])
+          .filter((c) => c.isDir && want.has(c.path))
+          .map(async (c) => { if (!c.children) await this.load(c); c.expanded = true; await go(c); }),
+      );
+    };
+    await go(root);
+    if (this.root === root) this.rebuild();
+  }
+
+  get scrollTop() { return this.host.scrollTop; }
+  set scrollTop(y: number) { this.host.scrollTop = y; this.render(); }
 
   collapseAll() {
     const walk = (n: Node) => { for (const c of n.children ?? []) { c.expanded = false; walk(c); } };

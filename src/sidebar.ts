@@ -6,15 +6,21 @@ import { openFile } from "./tabs";
 import { treeMenu } from "./contextmenus";
 import { focusSearch } from "./search";
 import { renderOutline } from "./outlineview";
-import { pickFolder, refreshProject } from "./project";
+import { openRecentRoot, pickFolder, refreshProject } from "./project";
+import { clearRecentRoots, recentRoots, scheduleSave } from "./session";
+import { getState, pathKey, setState } from "./store";
+import { renderMain } from "./views";
+import { showMenu } from "./menu";
 import { UI } from "./icons";
-import { $ } from "./util";
+import { $, basename, winPath } from "./util";
 
 export const tree = new FileTree(
   $("#tree"),
   (path, pin) => openFile(path, { pin }),
   (path, isDir, x, y) => treeMenu(path, isDir, x, y),
 );
+
+tree.onChange = () => scheduleSave();
 
 const sidebar = $("#sidebar");
 
@@ -61,10 +67,27 @@ const ignBtn = iconBtn("#btn-ignored", UI.eyeOff, () => {
   tree.refresh();
 });
 
+// the folder name opens the recent folders menu
+const rootName = $("#root-name");
+rootName.onclick = () => {
+  const r = rootName.getBoundingClientRect();
+  showMenu(r.left, r.bottom + 2, [
+    ...recentRoots().map((p) => ({
+      label: basename(p) || p,
+      shortcut: winPath(p),
+      checked: !!app.root && pathKey(p) === pathKey(app.root),
+      action: () => { if (!app.root || pathKey(p) !== pathKey(app.root)) openRecentRoot(p); },
+    })),
+    "sep",
+    { label: "Open Folder...", shortcut: "Ctrl+O", action: () => pickFolder() },
+    { label: "Clear Recent Folders", action: () => { clearRecentRoots(); if (!app.active) renderMain(); } },
+  ]);
+};
+
 // resizable sidebar
 {
   const split = $("#splitter");
-  const saved = Number(localStorage.getItem("sidebarW"));
+  const saved = getState("sidebarWidth");
   if (saved) sidebar.style.width = `${saved}px`;
   split.onmousedown = (e) => {
     e.preventDefault();
@@ -76,7 +99,7 @@ const ignBtn = iconBtn("#btn-ignored", UI.eyeOff, () => {
       document.body.classList.remove("resizing");
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
-      localStorage.setItem("sidebarW", String(sidebar.offsetWidth));
+      setState("sidebarWidth", sidebar.offsetWidth);
       view.requestMeasure();
     };
     window.addEventListener("mousemove", move);

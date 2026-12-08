@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -12,10 +12,11 @@ use ignore::{WalkBuilder, WalkState};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 mod external;
 mod git;
+mod store;
 mod watch;
 
 const MAX_TEXT_BYTES: u64 = 50 * 1024 * 1024;
@@ -273,27 +274,55 @@ async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
 struct FuzzyHit {
     path: String,
     indices: Vec<u32>,
+    /// One of the `recent` files passed in
+    recent: bool,
 }
 
 #[tauri::command]
-async fn fuzzy_find(state: St<'_>, query: String, limit: usize) -> Result<Vec<FuzzyHit>, String> {
+async fn fuzzy_find(
+    state: St<'_>,
+    query: String,
+    limit: usize,
+    recent: Option<Vec<String>>,
+) -> Result<Vec<FuzzyHit>, String> {
     let index = read(&state.index).clone();
+    let recent = recent.unwrap_or_default();
     let q = query.trim();
     if q.is_empty() {
-        return Ok(index
+        // recently opened files that still exist, newest first, then the rest of the index
+        let mut seen = HashSet::new();
+        let mut out: Vec<FuzzyHit> = recent
             .iter()
+            .filter(|p| index.binary_search(p).is_ok() && seen.insert(p.as_str()))
             .take(limit)
-            .map(|p| FuzzyHit { path: p.clone(), indices: vec![] })
-            .collect());
+            .map(|p| FuzzyHit { path: p.clone(), indices: vec![], recent: true })
+            .collect();
+        let rest = limit.saturating_sub(out.len());
+        out.extend(
+            index
+                .iter()
+                .filter(|p| !seen.contains(p.as_str()))
+                .take(rest)
+                .map(|p| FuzzyHit { path: p.clone(), indices: vec![], recent: false }),
+        );
+        return Ok(out);
     }
 
     let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
     let pattern = Pattern::parse(q, CaseMatching::Smart, Normalization::Smart);
+    // recently opened files (most recent first) get up to +25% on their score
+    let recent: HashMap<&str, u32> = recent
+        .iter()
+        .take(20)
+        .enumerate()
+        .map(|(r, p)| (p.as_str(), 20 - r as u32))
+        .collect();
     let mut buf = Vec::new();
     let mut scored: Vec<(u32, usize)> = Vec::new();
     for (i, p) in index.iter().enumerate() {
         if let Some(s) = pattern.score(Utf32Str::new(p, &mut buf), &mut matcher) {
-            scored.push((s, i));
+            let boost = recent.get(p.as_str()).map_or(0, |w| s * w / 80);
+            scored.push((s + boost, i));
         }
     }
     scored.sort_unstable_by(|a, b| {
@@ -308,9 +337,16 @@ async fn fuzzy_find(state: St<'_>, query: String, limit: usize) -> Result<Vec<Fu
         pattern.indices(Utf32Str::new(&index[i], &mut buf), &mut matcher, &mut idx);
         idx.sort_unstable();
         idx.dedup();
-        out.push(FuzzyHit { path: index[i].clone(), indices: idx.clone() });
+        let recent = recent.contains_key(index[i].as_str());
+        out.push(FuzzyHit { path: index[i].clone(), indices: idx.clone(), recent });
     }
     Ok(out)
+}
+
+/// Which of `paths` (absolute) are existing files. Used to drop vanished files from a restored session.
+#[tauri::command]
+async fn paths_exist(paths: Vec<String>) -> Vec<bool> {
+    paths.iter().map(|p| Path::new(p).is_file()).collect()
 }
 
 // ---------------------------------------------------------------- content search
@@ -532,20 +568,48 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Arc::new(AppState::default()))
+        .setup(|app| {
+            app.manage(store::Store::new(app.handle()));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Hold the close until the frontend has saved its session (it calls `close_window`),
+            // but never for long: a broken or busy frontend must not keep the window open.
+            static CLOSING: AtomicBool = AtomicBool::new(false);
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if !CLOSING.swap(true, SeqCst) {
+                    api.prevent_close();
+                    let _ = window.emit_to(window.label(), "close-requested", ());
+                    let w = window.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        let _ = w.destroy();
+                    });
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             initial_root,
             open_root,
             list_dir,
             read_file,
             fuzzy_find,
+            paths_exist,
             search,
             cancel_search,
             git::git_status,
             git::git_diff,
             external::detect_editors,
             external::open_in_editor,
-            external::open_terminal
+            external::open_terminal,
+            store::store_load,
+            store::store_save,
+            store::session_load,
+            store::session_save,
+            store::session_delete,
+            store::close_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running codeview");

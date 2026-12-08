@@ -840,3 +840,18 @@ kbd {
   transition: opacity 0.35s, transform 0.35s;
 }
 .toast.out { opacity: 0; transform: translateY(6px); }
+
+/* recent folders (welcome screen) */
+.recent-roots { display: flex; flex-direction: column; width: min(460px, 80%); margin-top: 6px; }
+.recent-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-faint); padding: 0 10px 6px; }
+.recent-root { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-radius: 5px; cursor: pointer; min-width: 0; }
+.recent-root:hover { background: var(--bg-hover); }
+.recent-name { color: var(--accent); white-space: nowrap; }
+.recent-path { color: var(--fg-faint); font-size: 12px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-remove { opacity: 0; width: 16px; height: 16px; color: var(--fg-dim); flex-shrink: 0; }
+.recent-root:hover .recent-remove { opacity: 1; }
+.recent-remove:hover { color: var(--fg-bright); }
+.kbd-or { color: var(--fg-faint); padding: 0 3px; }
+#root-name { cursor: pointer; }
+#root-name:hover { color: var(--fg-bright); }
+.pal-recent { margin-left: auto; padding-left: 10px; font-size: 11px; color: var(--fg-faint); flex-shrink: 0; }

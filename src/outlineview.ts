@@ -2,6 +2,7 @@
 import { app } from "./state";
 import { isShown, jumpTo, liveState, view } from "./editor";
 import { extractSymbols, KIND_LABEL, type Sym } from "./outline";
+import { recordNav } from "./session";
 import { $, el } from "./util";
 
 const symCache = new WeakMap<object, Sym[]>();
@@ -23,9 +24,11 @@ export function currentSymbols(): Sym[] {
   return syms;
 }
 
-export function gotoSymbol(s: Sym) {
+/** Jump to a symbol of the active file; `record` adds the place we leave to the back/forward history. */
+export function gotoSymbol(s: Sym, record = true) {
   const t = app.active;
   if (!t?.state) return;
+  if (record) recordNav();
   if (app.shownMd === t) {
     const i = currentSymbols().filter((x) => x.kind === "heading").indexOf(s);
     $("#md-view").querySelectorAll("h1, h2, h3, h4, h5, h6")[i]?.scrollIntoView({ block: "start" });

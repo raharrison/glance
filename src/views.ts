@@ -9,10 +9,13 @@ import { isExternal, renderMarkdown, resolvePath, scrollToAnchor } from "./markd
 import { activate, forceLoad, openFile } from "./tabs";
 import { revealInTree } from "./sidebar";
 import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./editors";
-import { pickFolder } from "./project";
+import { openRecentRoot, pickFolder } from "./project";
+import { recentRoots, removeRecentRoot } from "./session";
+import { onSetting, setSetting } from "./settings";
+import { pathKey } from "./store";
 import { showMenu } from "./menu";
 import { fileIcon, iconImg, UI } from "./icons";
-import { $, el, fmtSize } from "./util";
+import { $, basename, el, fmtSize, winPath } from "./util";
 
 const editorEl = $("#editor");
 const mdEl = $("#md-view");
@@ -66,7 +69,8 @@ export function renderMain(restore = true) {
   if (app.shownTab !== t) {
     showState(t!.state!);
     app.shownTab = t;
-    if (restore && t!.topPos) view.dispatch({ effects: EditorView.scrollIntoView(t!.topPos, { y: "start" }) });
+    // always: the scroller otherwise keeps the offset of the previous document
+    if (restore) view.dispatch({ effects: EditorView.scrollIntoView(t!.topPos ?? 0, { y: "start" }) });
   }
 }
 
@@ -74,7 +78,7 @@ export function setMdMode(t: Tab, mode: "preview" | "source") {
   if (!t.md || t.md.mode === mode) return;
   saveMdScroll(t);
   t.md.mode = mode;
-  localStorage.setItem("mdMode", mode);
+  setSetting("markdown.defaultView", mode);
   if (app.active !== t) return;
   activate(t);
   if (mode === "source") view.focus();
@@ -107,6 +111,7 @@ mdEl.addEventListener("auxclick", (e) => { linkTarget(e); });
 
 function renderAlt(t: Tab) {
   altEl.replaceChildren();
+  if (t.loading) return; // a restored tab reading its file for the first time
   const reload = (label: string) => {
     const b = el("button", "btn", label);
     b.onclick = () => forceLoad(t);
@@ -143,11 +148,14 @@ function renderWelcome() {
     const b = el("button", "btn primary", "Open Folder");
     b.onclick = () => pickFolder();
     welcomeEl.append(b, el("div", "hint", "or drop a folder onto the window"));
+    renderRecentRoots(10);
     return;
   }
   const table = el("table", "shortcuts");
   const rows: [string, string][] = [
     ["Go to File", "Ctrl+P"],
+    ["Go Back / Forward", "Alt+← / Alt+→"],
+    ["Reopen Closed Tab", "Ctrl+Shift+T"],
     ["Search in Files", "Ctrl+Shift+F"],
     ["Find in File", "Ctrl+F"],
     ["Go to Line", "Ctrl+G"],
@@ -159,17 +167,40 @@ function renderWelcome() {
   for (const [d, k] of rows) {
     const tr = el("tr");
     const td = el("td");
-    for (const part of k.split("+")) td.append(el("kbd", undefined, part));
+    k.split(" / ").forEach((alt, i) => {
+      if (i) td.append(el("span", "kbd-or", "/"));
+      for (const part of alt.split("+")) td.append(el("kbd", undefined, part));
+    });
     tr.append(el("td", undefined, d), td);
     table.append(tr);
   }
   welcomeEl.append(table);
+  renderRecentRoots(5);
 }
 
-export function toggleWrap() {
-  setWrap(!wrapOn);
-  renderCrumbs();
+/** Recent folders on the welcome screen (without the open one). */
+function renderRecentRoots(max: number) {
+  const roots = recentRoots().filter((r) => !app.root || pathKey(r) !== pathKey(app.root)).slice(0, max);
+  if (!roots.length) return;
+  const box = el("div", "recent-roots");
+  box.append(el("div", "recent-head", "Recent"));
+  for (const r of roots) {
+    const row = el("div", "recent-root");
+    row.title = winPath(r);
+    row.append(el("span", "recent-name", basename(r) || r), el("span", "recent-path", winPath(r)));
+    const x = el("span", "recent-remove");
+    x.innerHTML = UI.close;
+    x.title = "Remove from list";
+    x.onclick = (e) => { e.stopPropagation(); removeRecentRoot(r); renderMain(); };
+    row.append(x);
+    row.onclick = async () => { if (!(await openRecentRoot(r))) renderMain(); };
+    box.append(row);
+  }
+  welcomeEl.append(box);
 }
+
+export const toggleWrap = () => setWrap(!wrapOn);
+onSetting("editor.wordWrap", () => renderCrumbs());
 
 // ------------------------------------------------------------------ breadcrumbs + view actions
 

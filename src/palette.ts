@@ -1,14 +1,15 @@
 // Ctrl+P palette: fuzzy file finder (`name:42` jumps to a line) and `@` symbol mode.
 import { invoke } from "@tauri-apps/api/core";
-import { app, joinRoot } from "./state";
+import { app, joinRoot, relPath, type Loc } from "./state";
 import { isShown, jumpTo, view } from "./editor";
 import { currentSymbols, gotoSymbol } from "./outlineview";
 import { fuzzyMatch, KIND_LABEL, type Sym } from "./outline";
-import { openFile } from "./tabs";
+import { applyLoc, captureLoc, openFile } from "./tabs";
+import { recentFiles, recordNav } from "./session";
 import { fileIcon, iconImg } from "./icons";
 import { $, basename, el } from "./util";
 
-type FuzzyHit = { path: string; indices: number[] };
+type FuzzyHit = { path: string; indices: number[]; recent: boolean };
 
 const pal = $("#palette");
 const palInput = $<HTMLInputElement>("#palette-input");
@@ -18,6 +19,8 @@ let palSel = 0;
 let palHits: FuzzyHit[] = [];
 let palMode: "file" | "symbol" = "file";
 let palSyms: { sym: Sym; idx: number[] }[] = [];
+/** Where the cursor was when symbol mode started: Escape goes back there, a pick records it in the history */
+let palOrigin: Loc | null = null;
 const palCount = () => (palMode === "file" ? palHits.length : palSyms.length);
 // the newest query; Enter waits for it so a fast "type + Enter" picks from the right list
 let palPending: Promise<void> = Promise.resolve();
@@ -29,15 +32,29 @@ export const paletteOpen = () => !pal.classList.contains("hidden");
 export function openPalette(prefix = "") {
   if (!app.root && !prefix) return;
   pal.classList.remove("hidden");
+  palOrigin = null; // a palette closed by losing focus leaves a stale one
+  palMode = "file";
   palInput.value = prefix;
   palInput.focus();
   requery();
 }
 
-function closePalette() {
+/** Undo the live preview of symbols: put the cursor back where symbol mode started. */
+function restoreOrigin() {
+  if (palOrigin && app.active?.path === palOrigin.path) applyLoc(app.active, palOrigin);
+  palOrigin = null;
+}
+
+function closePalette(cancel = false) {
   pal.classList.add("hidden");
+  if (cancel) restoreOrigin();
+  palOrigin = null;
   if (isShown(app.active)) view.focus();
 }
+
+/** Recently shown files inside the folder (root-relative), not counting the active one. */
+const recentRel = () =>
+  recentFiles().filter((p) => p !== app.active?.path && relPath(p) !== p).map(relPath);
 
 function parsePaletteQuery() {
   const raw = palInput.value;
@@ -48,6 +65,7 @@ function parsePaletteQuery() {
 export async function queryPalette() {
   if (palInput.value.startsWith("@")) {
     palSeq++;
+    if (palMode !== "symbol" || !palOrigin) palOrigin = app.active ? captureLoc(app.active) : null;
     palMode = "symbol";
     const q = palInput.value.slice(1).trim();
     const list = currentSymbols()
@@ -59,11 +77,12 @@ export async function queryPalette() {
     renderPalette();
     return;
   }
+  if (palMode === "symbol") restoreOrigin(); // "@" deleted: back to files
   palMode = "file";
   const seq = ++palSeq;
   let hits: FuzzyHit[];
   try {
-    hits = await invoke<FuzzyHit[]>("fuzzy_find", { query: parsePaletteQuery().q, limit: 80 });
+    hits = await invoke<FuzzyHit[]>("fuzzy_find", { query: parsePaletteQuery().q, limit: 80, recent: recentRel() });
   } catch {
     hits = [];
   }
@@ -120,6 +139,7 @@ function renderPalette() {
     appendHighlighted(name, chars, nameStart, chars.length, set);
     appendHighlighted(dir, chars, 0, Math.max(0, nameStart - 1), set);
     row.append(iconImg(fileIcon(basename(h.path))), name, dir);
+    if (h.recent) row.append(el("span", "pal-recent", "recent"));
     row.onmousedown = (e) => { e.preventDefault(); choosePalette(i); };
     palList.append(row);
   });
@@ -128,8 +148,13 @@ function renderPalette() {
 function choosePalette(i: number) {
   if (palMode === "symbol") {
     const s = palSyms[i]?.sym;
+    const origin = palOrigin;
+    palOrigin = null;
     closePalette();
-    if (s) gotoSymbol(s);
+    if (s) {
+      if (origin) recordNav(origin);
+      gotoSymbol(s, !origin);
+    }
     return;
   }
   const h = palHits[i];
@@ -159,7 +184,7 @@ palInput.addEventListener("keydown", (e) => {
     palPending.then(() => { if (paletteOpen()) choosePalette(palSel); });
   } else if (e.key === "Escape") {
     e.preventDefault();
-    closePalette();
+    closePalette(true);
   }
 });
-pal.addEventListener("mousedown", (e) => { if (e.target === pal) { e.preventDefault(); closePalette(); } });
+pal.addEventListener("mousedown", (e) => { if (e.target === pal) { e.preventDefault(); closePalette(true); } });
