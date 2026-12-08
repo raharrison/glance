@@ -855,3 +855,5 @@ kbd {
 #root-name { cursor: pointer; }
 #root-name:hover { color: var(--fg-bright); }
 .pal-recent { margin-left: auto; padding-left: 10px; font-size: 11px; color: var(--fg-faint); flex-shrink: 0; }
+.pal-key { padding-left: 10px; font-size: 11px; color: var(--fg-dim); flex-shrink: 0; }
+.pal-key.push { margin-left: auto; }

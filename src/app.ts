@@ -2,23 +2,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { openSearchPanel, gotoLine } from "@codemirror/search";
 import { app } from "./state";
-import { isShown, onEditorSelection, view } from "./editor";
-import { activate, closeTab, cycleTab, openFile, reloadTab } from "./tabs";
-import { setMdMode, toggleWrap, updateStatus } from "./views";
-import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
-import { focusSearch, isSearchInput, nextResult } from "./search";
-import { isPaletteInput, openPalette } from "./palette";
+import { onEditorSelection, view } from "./editor";
+import { activate, openFile, reloadTab } from "./tabs";
+import { updateStatus } from "./views";
+import { tree } from "./sidebar";
 import { scheduleOutlineSync } from "./outlineview";
 import { scheduleGit } from "./gitstatus";
-import { openInEditor } from "./editors";
 import { contentMenu } from "./contextmenus";
-import { pickFolder, setRoot } from "./project";
-import { navigate, recentRoots, reopenClosed, saveSession, scheduleSave } from "./session";
+import { setRoot } from "./project";
+import { navigate, recentRoots, saveSession, scheduleSave } from "./session";
 import { flushStore } from "./store";
-import { initZoom, zoom } from "./zoom";
-import { $, copyText, winPath } from "./util";
+import { initZoom } from "./zoom";
+import { handleKey } from "./commands";
+import "./actions";
+import { $ } from "./util";
 
 onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleSave(); });
 
@@ -34,46 +32,7 @@ listen("close-requested", async () => {
 
 // ------------------------------------------------------------------ global keys
 
-window.addEventListener("keydown", (e) => {
-  const mod = e.ctrlKey || e.metaKey;
-  const k = e.key.toLowerCase();
-  const t = app.active;
-  if (e.altKey && !mod && !e.shiftKey && (k === "arrowleft" || k === "arrowright")) {
-    // stopPropagation: CodeMirror binds Alt+arrows to syntax-wise cursor moves
-    e.preventDefault();
-    e.stopPropagation();
-    navigate(k === "arrowleft" ? -1 : 1);
-  }
-  else if (mod && e.shiftKey && k === "t") { e.preventDefault(); reopenClosed(); }
-  else if (mod && !e.altKey && (k === "=" || k === "+")) { e.preventDefault(); zoom(1); }
-  else if (mod && !e.altKey && (k === "-" || k === "_")) { e.preventDefault(); zoom(-1); }
-  else if (mod && !e.altKey && !e.shiftKey && k === "0") { e.preventDefault(); zoom(0); }
-  else if (mod && !e.shiftKey && k === "p") { e.preventDefault(); openPalette(); }
-  else if (mod && e.shiftKey && k === "f") { e.preventDefault(); focusSearch(); }
-  else if (mod && e.shiftKey && k === "e") { e.preventDefault(); showSideView("files"); tree.focusTree(); }
-  else if (mod && e.shiftKey && k === "v") { e.preventDefault(); if (t?.md) setMdMode(t, t.md.mode === "preview" ? "source" : "preview"); }
-  else if (mod && !e.shiftKey && k === "f") {
-    // the sidebar search box and the palette keep the key
-    if (isSearchInput(document.activeElement) || isPaletteInput(document.activeElement)) return;
-    e.preventDefault();
-    if (t?.md?.mode === "preview") setMdMode(t, "source");
-    if (isShown(t)) { view.focus(); openSearchPanel(view); }
-  }
-  else if (mod && !e.shiftKey && k === "g") {
-    if (t?.md?.mode === "preview") { e.preventDefault(); setMdMode(t, "source"); gotoLine(view); }
-  }
-  else if (mod && e.shiftKey && k === "o") { e.preventDefault(); openPalette("@"); }
-  else if (mod && !e.shiftKey && k === "e") { e.preventDefault(); openInEditor(); }
-  else if (e.shiftKey && e.altKey && k === "c") { e.preventDefault(); if (t) copyText(winPath(t.path), "path"); }
-  else if (k === "f4") { e.preventDefault(); nextResult(e.shiftKey ? -1 : 1); }
-  else if (mod && k === "w") { e.preventDefault(); if (t) closeTab(t); }
-  else if (mod && k === "tab") { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); }
-  else if (mod && k === "o") { e.preventDefault(); pickFolder(); }
-  else if (mod && k === "b") { e.preventDefault(); toggleSidebar(); }
-  else if (e.altKey && k === "z") { e.preventDefault(); toggleWrap(); }
-  else if (e.altKey && k === "l") { e.preventDefault(); if (t) revealInTree(t.path); }
-  else if (k === "f5" || (mod && k === "r")) { e.preventDefault(); } // no accidental reloads
-}, true);
+window.addEventListener("keydown", handleKey, true);
 
 window.addEventListener("contextmenu", (e) => {
   const target = e.target as HTMLElement;

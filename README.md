@@ -22,7 +22,7 @@ Stored as JSON files (written by `src-tauri/src/store.rs`):
 
 - `%APPDATA%\local.codeview.viewer\settings.json`: preferences, only the ones changed from their default,
   e.g. `{ "tabs.preview": false }`. Every setting is declared in `src/settings.ts`.
-- `%LOCALAPPDATA%\local.codeview.viewer\state.json`: recent folders, sidebar width.
+- `%LOCALAPPDATA%\local.codeview.viewer\state.json`: recent folders, sidebar width, recently used commands.
 - `%LOCALAPPDATA%\local.codeview.viewer\sessions\<folder>-<hash>.json`: per folder: open tabs, cursor and
   scroll positions, expanded folders, recently opened files.
 
@@ -34,6 +34,7 @@ A file that is not valid JSON is moved aside to `*.json.bad` and reported.
 | Key | Action |
 |---|---|
 | Ctrl+P | Go to file (fuzzy, recently opened files first). `name:42` jumps to line 42 |
+| Ctrl+Shift+P / F1 | Command palette: every command with its key, recently used first (or type `>` in Ctrl+P) |
 | Alt+Left / Alt+Right | Go back / forward (also mouse buttons 4 / 5) |
 | Ctrl+Shift+T | Reopen closed tab |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
@@ -63,7 +64,8 @@ File icons: [material-icon-theme](https://github.com/material-extensions/vscode-
 - `src-tauri/src/lib.rs`: backend. Tree listing, file index, fuzzy find (nucleo), search (grep crates), file reading.
   `watch.rs` (live reload), `git.rs` (status + diff hunks), `external.rs` (editors, terminal),
   `store.rs` (settings, state and session files; saving before the window closes).
-- `src/app.ts`: global keys, live reload events, drag and drop, boot.
+- `src/app.ts`: live reload events, drag and drop, boot. `src/commands.ts` (command registry, key dispatch),
+  `src/actions.ts` (every command and its keys).
 - `src/state.ts`: shared state (`app`) and the `Tab` type. `src/editor.ts`: the CodeMirror view.
 - `src/tabs.ts` (open / load / reload / close), `src/views.ts` (content area, breadcrumbs, status bar).
 - `src/sidebar.ts` + `src/tree.ts` (file tree), `src/search.ts`, `src/outlineview.ts`, `src/palette.ts`.

@@ -62,11 +62,14 @@ type AppState = {
   recentRoots: string[];
   /** Sidebar width in px, null for the default */
   sidebarWidth: number | null;
+  /** Command ids picked in the command palette, most recent first */
+  recentCommands: string[];
 };
 
 const stateCheck: { [K in keyof AppState]: (v: unknown) => AppState[K] } = {
   recentRoots: (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []),
   sidebarWidth: (v) => (typeof v === "number" && v > 0 ? v : null),
+  recentCommands: (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []),
 };
 
 export const getState = <K extends keyof AppState>(k: K): AppState[K] => stateCheck[k](data.state[k]);

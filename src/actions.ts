@@ -1,0 +1,129 @@
+// Every command of the app, with its keys. Menus and the palette look them up by id (commands.ts).
+import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openSearchPanel, gotoLine } from "@codemirror/search";
+import { command } from "./commands";
+import { app, relPath } from "./state";
+import { isShown, view } from "./editor";
+import { closeTab, closeTabs, cycleTab, keepOpen } from "./tabs";
+import { setMdMode, toggleWrap } from "./views";
+import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
+import { focusSearch, isSearchInput, nextResult } from "./search";
+import { isPaletteInput, openPalette } from "./palette";
+import { openInEditor, preferredEditor } from "./editors";
+import { pickFolder } from "./project";
+import { navigate, reopenClosed } from "./session";
+import { setSetting, setting } from "./settings";
+import { zoom } from "./zoom";
+import { basename, copyText, toast, winPath } from "./util";
+
+const hasTab = () => !!app.active;
+const hasRoot = () => !!app.root;
+const editorShown = () => isShown(app.active);
+
+export const editorName = () => preferredEditor()?.name ?? "Editor";
+export const revealInExplorer = (path: string) => revealItemInDir(winPath(path)).catch((e) => toast(String(e)));
+export const openTerminal = (dir: string) => invoke("open_terminal", { dir }).catch((e) => toast(String(e)));
+
+// ------------------------------------------------------------------ files and folders
+
+command({ id: "file.goto", category: "Go", title: "Go to File…", keys: ["Ctrl+P"], run: () => openPalette() });
+command({ id: "palette.commands", title: "Show All Commands", keys: ["Ctrl+Shift+P", "F1"], palette: false, run: () => openPalette(">") });
+command({ id: "file.gotoSymbol", category: "Go", title: "Go to Symbol in File…", keys: ["Ctrl+Shift+O"], run: () => openPalette("@") });
+command({
+  id: "file.gotoLine", category: "Go", title: "Go to Line…", keys: ["Ctrl+G"],
+  when: () => editorShown() || app.active?.md?.mode === "preview",
+  run: () => {
+    const t = app.active!;
+    if (t.md?.mode === "preview") setMdMode(t, "source");
+    gotoLine(view);
+  },
+});
+command({ id: "nav.back", category: "Go", title: "Back", keys: ["Alt+Left"], run: () => navigate(-1) });
+command({ id: "nav.forward", category: "Go", title: "Forward", keys: ["Alt+Right"], run: () => navigate(1) });
+
+command({ id: "folder.open", category: "File", title: "Open Folder…", keys: ["Ctrl+O"], run: () => pickFolder() });
+command({
+  id: "file.openInEditor", category: "File", title: "Open in External Editor", keys: ["Ctrl+E"], when: hasTab,
+  run: () => openInEditor(),
+});
+command({
+  id: "file.copyPath", category: "File", title: "Copy Path", keys: ["Shift+Alt+C"], when: hasTab,
+  run: () => copyText(winPath(app.active!.path), "path"),
+});
+command({
+  id: "file.copyRelativePath", category: "File", title: "Copy Relative Path", when: hasTab,
+  run: () => copyText(relPath(app.active!.path), "relative path"),
+});
+command({
+  id: "file.copyName", category: "File", title: "Copy Name", when: hasTab,
+  run: () => copyText(basename(app.active!.path), "name"),
+});
+command({
+  id: "file.revealInTree", category: "File", title: "Reveal in Explorer View", keys: ["Alt+L"], when: hasTab,
+  run: () => revealInTree(app.active!.path),
+});
+command({
+  id: "file.revealInExplorer", category: "File", title: "Reveal in File Explorer", when: hasTab,
+  run: () => revealInExplorer(app.active!.path),
+});
+command({ id: "folder.openTerminal", category: "File", title: "Open Folder in Terminal", when: hasRoot, run: () => openTerminal(app.root!) });
+
+// ------------------------------------------------------------------ tabs
+
+command({ id: "tabs.close", category: "Tabs", title: "Close Tab", keys: ["Ctrl+W"], when: hasTab, run: () => closeTab(app.active!) });
+command({
+  id: "tabs.closeOthers", category: "Tabs", title: "Close Other Tabs", when: () => !!app.active && app.tabs.length > 1,
+  run: () => closeTabs(app.tabs.filter((t) => t !== app.active)),
+});
+command({ id: "tabs.closeAll", category: "Tabs", title: "Close All Tabs", when: () => app.tabs.length > 0, run: () => closeTabs(app.tabs) });
+command({ id: "tabs.reopenClosed", category: "Tabs", title: "Reopen Closed Tab", keys: ["Ctrl+Shift+T"], run: () => reopenClosed() });
+command({ id: "tabs.next", category: "Tabs", title: "Next Tab", keys: ["Ctrl+Tab"], run: () => cycleTab(1) });
+command({ id: "tabs.previous", category: "Tabs", title: "Previous Tab", keys: ["Ctrl+Shift+Tab"], run: () => cycleTab(-1) });
+command({
+  id: "tabs.keepOpen", category: "Tabs", title: "Keep Tab Open", when: () => !!app.active?.preview,
+  run: () => keepOpen(app.active!),
+});
+command({
+  id: "tabs.togglePreview", category: "Tabs", title: "Toggle Preview Tabs",
+  run: () => setSetting("tabs.preview", !setting("tabs.preview")),
+});
+
+// ------------------------------------------------------------------ find and search
+
+command({
+  id: "editor.find", category: "Find", title: "Find in File", keys: ["Ctrl+F"],
+  when: () => !!app.active,
+  run: () => {
+    // the sidebar search box and the palette keep the key
+    if (isSearchInput(document.activeElement) || isPaletteInput(document.activeElement)) return false;
+    const t = app.active!;
+    if (t.md?.mode === "preview") setMdMode(t, "source");
+    if (!isShown(t)) return;
+    view.focus();
+    openSearchPanel(view);
+  },
+});
+command({ id: "search.focus", category: "Find", title: "Search in Files", keys: ["Ctrl+Shift+F"], run: () => focusSearch() });
+command({ id: "search.next", category: "Find", title: "Next Search Result", keys: ["F4"], run: () => nextResult(1) });
+command({ id: "search.previous", category: "Find", title: "Previous Search Result", keys: ["Shift+F4"], run: () => nextResult(-1) });
+
+// ------------------------------------------------------------------ view
+
+command({ id: "view.files", category: "View", title: "Show Files", keys: ["Ctrl+Shift+E"], run: () => { showSideView("files"); tree.focusTree(); } });
+command({ id: "view.outline", category: "View", title: "Show Outline", run: () => showSideView("outline") });
+command({ id: "view.toggleSidebar", category: "View", title: "Toggle Sidebar", keys: ["Ctrl+B"], run: () => toggleSidebar() });
+command({ id: "view.collapseFolders", category: "View", title: "Collapse All Folders", when: hasRoot, run: () => tree.collapseAll() });
+command({ id: "view.toggleWordWrap", category: "View", title: "Toggle Word Wrap", keys: ["Alt+Z"], run: () => toggleWrap() });
+command({
+  id: "markdown.toggle", category: "View", title: "Toggle Markdown Preview", keys: ["Ctrl+Shift+V"],
+  when: () => !!app.active?.md,
+  run: () => { const t = app.active!; setMdMode(t, t.md!.mode === "preview" ? "source" : "preview"); },
+});
+// Ctrl+Shift+= types "+", and so does the numpad key
+command({ id: "view.zoomIn", category: "View", title: "Zoom In", keys: ["Ctrl+=", "Ctrl+Shift++", "Ctrl++"], run: () => zoom(1) });
+command({ id: "view.zoomOut", category: "View", title: "Zoom Out", keys: ["Ctrl+-", "Ctrl+Shift+_"], run: () => zoom(-1) });
+command({ id: "view.zoomReset", category: "View", title: "Reset Zoom", keys: ["Ctrl+0"], run: () => zoom(0) });
+
+// no accidental reloads of the webview
+command({ id: "app.noReload", title: "Reload", keys: ["F5", "Shift+F5", "Ctrl+F5", "Ctrl+R", "Ctrl+Shift+R"], palette: false, run: () => {} });

@@ -1,20 +1,18 @@
 // Right-click menus of the tree, the tabs and the content area.
-import { invoke } from "@tauri-apps/api/core";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { app, relPath, type Tab } from "./state";
 import { cursorPos, isShown, view } from "./editor";
 import { activate, closeTab, closeTabs, keepOpen, openFile } from "./tabs";
 import { revealInTree, tree } from "./sidebar";
 import { searchFor, searchInFolder } from "./search";
-import { openPalette } from "./palette";
-import { openInEditor, preferredEditor } from "./editors";
+import { openInEditor } from "./editors";
 import { showMenu, type MenuItem } from "./menu";
-import { reopenClosed } from "./session";
-import { setSetting, setting } from "./settings";
-import { basename, copyText, dirname, toast, winPath } from "./util";
+import { setting } from "./settings";
+import { getCommand, runCommand, shortcut } from "./commands";
+import { editorName, openTerminal, revealInExplorer } from "./actions";
+import { basename, copyText, dirname, winPath } from "./util";
 
-const editorName = () => preferredEditor()?.name ?? "Editor";
-const revealInExplorer = (path: string) => revealItemInDir(winPath(path)).catch((e) => toast(String(e)));
+/** A menu item that runs command `id` as it is, with its title and key. */
+const cmd = (id: string, label = getCommand(id).title): Exclude<MenuItem, "sep"> => ({ label, shortcut: shortcut(id), action: () => runCommand(id) });
 
 export function treeMenu(path: string, isDir: boolean, x: number, y: number) {
   const dir = isDir ? path : dirname(path);
@@ -22,16 +20,16 @@ export function treeMenu(path: string, isDir: boolean, x: number, y: number) {
   if (!isDir) {
     items.push(
       { label: "Open", action: () => openFile(path, { pin: true }) },
-      { label: `Open in ${editorName()}`, shortcut: "Ctrl+E", action: () => openInEditor(path) },
+      { label: `Open in ${editorName()}`, shortcut: shortcut("file.openInEditor"), action: () => openInEditor(path) },
       "sep",
     );
   }
   items.push(
     { label: isDir ? "Find in Folder…" : "Find in Containing Folder…", action: () => searchInFolder(dir) },
-    { label: "Open in Terminal", action: () => invoke("open_terminal", { dir }).catch((e) => toast(String(e))) },
+    { label: "Open in Terminal", action: () => openTerminal(dir) },
     { label: "Reveal in File Explorer", action: () => revealInExplorer(path) },
     "sep",
-    { label: "Copy Path", shortcut: "Shift+Alt+C", action: () => copyText(winPath(path), "path") },
+    { label: "Copy Path", action: () => copyText(winPath(path), "path") },
     { label: "Copy Relative Path", action: () => copyText(relPath(path), "relative path") },
     { label: "Copy Name", action: () => copyText(basename(path), "name") },
   );
@@ -39,16 +37,12 @@ export function treeMenu(path: string, isDir: boolean, x: number, y: number) {
   showMenu(x, y, items);
 }
 
-const previewToggle = (): MenuItem => ({
-  label: "Preview Tabs",
-  checked: setting("tabs.preview"),
-  action: () => setSetting("tabs.preview", !setting("tabs.preview")),
-});
+const previewToggle = (): MenuItem => ({ ...cmd("tabs.togglePreview", "Preview Tabs"), checked: setting("tabs.preview") });
 
 /** Right-click on the empty part of the tab bar. */
 export function tabBarMenu(x: number, y: number) {
   showMenu(x, y, [
-    { label: "Reopen Closed Tab", shortcut: "Ctrl+Shift+T", action: () => reopenClosed() },
+    cmd("tabs.reopenClosed"),
     { label: "Close All", disabled: !app.tabs.length, action: () => closeTabs(app.tabs) },
     "sep",
     previewToggle(),
@@ -59,7 +53,7 @@ export function tabMenu(t: Tab, x: number, y: number) {
   const tabs = app.tabs;
   const i = tabs.indexOf(t);
   const items: MenuItem[] = [
-    { label: "Close", shortcut: "Ctrl+W", action: () => closeTab(t) },
+    { label: "Close", shortcut: t === app.active ? shortcut("tabs.close") : undefined, action: () => closeTab(t) },
     { label: "Close Others", disabled: tabs.length < 2, action: () => closeTabs(tabs.filter((u) => u !== t)) },
     { label: "Close to the Right", disabled: i === tabs.length - 1, action: () => closeTabs(tabs.slice(i + 1)) },
     { label: "Close All", action: () => closeTabs(tabs) },
@@ -70,7 +64,7 @@ export function tabMenu(t: Tab, x: number, y: number) {
     { label: "Copy Path", action: () => copyText(winPath(t.path), "path") },
     { label: "Copy Relative Path", action: () => copyText(relPath(t.path), "relative path") },
     "sep",
-    { label: "Reveal in Explorer View", shortcut: "Alt+L", action: () => revealInTree(t.path) },
+    { label: "Reveal in Explorer View", shortcut: t === app.active ? shortcut("file.revealInTree") : undefined, action: () => revealInTree(t.path) },
     { label: "Reveal in File Explorer", action: () => revealInExplorer(t.path) },
     { label: `Open in ${editorName()}`, action: () => { activate(t); openInEditor(t.path); } },
     "sep",
@@ -89,14 +83,14 @@ export function contentMenu(x: number, y: number) {
   const line = inEditor ? cursorPos().line : 1;
   const items: MenuItem[] = [
     { label: "Copy", shortcut: "Ctrl+C", disabled: !sel, action: () => copyText(sel, "selection") },
-    { label: "Find in Files", shortcut: "Ctrl+Shift+F", disabled: !sel || sel.includes("\n"), action: () => searchFor(sel) },
+    { label: "Find in Files", shortcut: shortcut("search.focus"), disabled: !sel || sel.includes("\n"), action: () => searchFor(sel) },
   ];
-  if (inEditor) items.push({ label: "Go to Symbol…", shortcut: "Ctrl+Shift+O", action: () => openPalette("@") });
+  if (inEditor) items.push(cmd("file.gotoSymbol", "Go to Symbol…"));
   items.push(
     "sep",
-    { label: `Open in ${editorName()}${inEditor ? ` at Line ${line}` : ""}`, shortcut: "Ctrl+E", action: () => openInEditor() },
+    { label: `Open in ${editorName()}${inEditor ? ` at Line ${line}` : ""}`, shortcut: shortcut("file.openInEditor"), action: () => openInEditor() },
     "sep",
-    { label: "Copy Path", action: () => copyText(winPath(t.path), "path") },
+    cmd("file.copyPath"),
     { label: `Copy Relative Path${inEditor ? ":Line" : ""}`, action: () => copyText(relPath(t.path) + (inEditor ? `:${line}` : ""), "relative path") },
   );
   showMenu(x, y, items);

@@ -1,5 +1,16 @@
 # codeview TODO
 
+## Next batch: settings and commands
+
+Builds on the settings schema and store from the last commit.
+
+- [x] Command registry: every action (menus, keybindings, context menus) registered once with id, title and shortcut
+- [x] Command palette (`Ctrl+Shift+P`, or `>` in `Ctrl+P`) listing every command with its shortcut, recently used first
+- [ ] Settings panel built from the schema in `src/settings.ts` (sections, search box, reset to default, "Open settings.json")
+- [ ] New settings: UI font and size, editor font, size, line height and tab size, indent guides, visible whitespace, line numbers
+- [ ] Themes: light, plus a couple of alternative dark themes, as a `theme` setting (CSS variables + CodeMirror highlight style)
+- [ ] Reload settings.json when it is edited outside the app (watch the data dir, re-validate, report bad values)
+
 ## Tabs and windows
 
 - [ ] Drag to reorder tabs
@@ -24,7 +35,6 @@
 - [ ] Image viewer: zoom, pan, fit / actual size
 - [ ] PDF viewer (WebView2 can render PDFs natively)
 - [ ] Minimap
-- [ ] Indent guides and visible whitespace toggle in the editor
 - [ ] Log file mode: tail -f style follow for growing files
 - [ ] Better large-file handling: stream / page files bigger than 50 MB instead of refusing
 
@@ -45,10 +55,6 @@
 
 ## Settings and polish
 
-- [ ] Settings panel built from the schema in `src/settings.ts`: UI/editor font and size, tab size, theme
-- [ ] Reload settings.json when it is edited outside the app
-- [ ] Light theme and a couple of alternative dark themes
-- [ ] Command palette (`Ctrl+Shift+P`) listing every action
 - [ ] Single-instance: opening a second folder reuses / adds to the running app
 - [ ] Startup time profiling; lazy-load the icon set and language grammars
 - [ ] Installer (MSI / NSIS via `tauri build` bundling) and auto-update

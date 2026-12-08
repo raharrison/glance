@@ -1,4 +1,4 @@
-// Ctrl+P palette: fuzzy file finder (`name:42` jumps to a line) and `@` symbol mode.
+// Ctrl+P palette: fuzzy file finder (`name:42` jumps to a line), `@` symbol mode and `>` command mode.
 import { invoke } from "@tauri-apps/api/core";
 import { app, joinRoot, relPath, type Loc } from "./state";
 import { isShown, jumpTo, view } from "./editor";
@@ -6,6 +6,7 @@ import { currentSymbols, gotoSymbol } from "./outlineview";
 import { fuzzyMatch, KIND_LABEL, type Sym } from "./outline";
 import { applyLoc, captureLoc, openFile } from "./tabs";
 import { recentFiles, recordNav } from "./session";
+import { allCommands, available, fullTitle, noteUsed, recentCommands, runCommand, shortcut, type Command } from "./commands";
 import { fileIcon, iconImg } from "./icons";
 import { $, basename, el } from "./util";
 
@@ -17,11 +18,12 @@ const palList = $("#palette-list");
 let palSeq = 0;
 let palSel = 0;
 let palHits: FuzzyHit[] = [];
-let palMode: "file" | "symbol" = "file";
+let palMode: "file" | "symbol" | "command" = "file";
 let palSyms: { sym: Sym; idx: number[] }[] = [];
+let palCmds: { cmd: Command; idx: number[]; recent: boolean }[] = [];
 /** Where the cursor was when symbol mode started: Escape goes back there, a pick records it in the history */
 let palOrigin: Loc | null = null;
-const palCount = () => (palMode === "file" ? palHits.length : palSyms.length);
+const palCount = () => (palMode === "file" ? palHits.length : palMode === "symbol" ? palSyms.length : palCmds.length);
 // the newest query; Enter waits for it so a fast "type + Enter" picks from the right list
 let palPending: Promise<void> = Promise.resolve();
 const requery = () => { palPending = queryPalette(); };
@@ -49,7 +51,23 @@ function closePalette(cancel = false) {
   pal.classList.add("hidden");
   if (cancel) restoreOrigin();
   palOrigin = null;
+  palInput.blur();
   if (isShown(app.active)) view.focus();
+}
+
+/** Commands that can run now, fuzzy matched on "Category: Title". Recently picked ones first. */
+function queryCommands(q: string) {
+  const recent = recentCommands();
+  const rank = (c: Command) => { const i = recent.indexOf(c.id); return i < 0 ? Infinity : i; };
+  const list = allCommands()
+    .filter((c) => c.palette !== false && available(c))
+    .map((cmd) => ({ cmd, m: fuzzyMatch(q, fullTitle(cmd)), r: rank(cmd) }))
+    .filter((x): x is { cmd: Command; m: { score: number; idx: number[] }; r: number } => !!x.m);
+  // empty query: recent first, the rest in registration order; otherwise best match, with a nudge for recent ones
+  const boost = (r: number) => (r === Infinity ? 0 : 3 - r * 0.1);
+  if (q) list.sort((a, b) => b.m.score + boost(b.r) - (a.m.score + boost(a.r)));
+  else list.sort((a, b) => (a.r === b.r ? 0 : a.r - b.r));
+  palCmds = list.map((x) => ({ cmd: x.cmd, idx: x.m.idx, recent: x.r !== Infinity }));
 }
 
 /** Recently shown files inside the folder (root-relative), not counting the active one. */
@@ -63,6 +81,15 @@ function parsePaletteQuery() {
 }
 
 export async function queryPalette() {
+  if (palInput.value.startsWith(">")) {
+    palSeq++;
+    if (palMode === "symbol") restoreOrigin();
+    palMode = "command";
+    queryCommands(palInput.value.slice(1).trim());
+    palSel = 0;
+    renderPalette();
+    return;
+  }
   if (palInput.value.startsWith("@")) {
     palSeq++;
     if (palMode !== "symbol" || !palOrigin) palOrigin = app.active ? captureLoc(app.active) : null;
@@ -109,6 +136,25 @@ function appendHighlighted(parent: HTMLElement, chars: string[], from: number, t
 
 function renderPalette() {
   palList.replaceChildren();
+  if (palMode === "command") {
+    if (!palCmds.length) {
+      palList.append(el("div", "pal-empty", "No matching commands"));
+      return;
+    }
+    palCmds.forEach(({ cmd, idx, recent }, i) => {
+      const row = el("div", "pal-item" + (i === palSel ? " sel" : ""));
+      const name = el("span", "pal-name");
+      const chars = Array.from(fullTitle(cmd));
+      appendHighlighted(name, chars, 0, chars.length, new Set(idx));
+      row.append(name);
+      if (recent) row.append(el("span", "pal-recent", "recent"));
+      const key = shortcut(cmd.id);
+      if (key) row.append(el("span", "pal-key" + (recent ? "" : " push"), key));
+      row.onmousedown = (e) => { e.preventDefault(); choosePalette(i); };
+      palList.append(row);
+    });
+    return;
+  }
   if (palMode === "symbol") {
     if (!palSyms.length) {
       palList.append(el("div", "pal-empty", app.active?.state ? "No matching symbols" : "Open a file to see its symbols"));
@@ -146,6 +192,12 @@ function renderPalette() {
 }
 
 function choosePalette(i: number) {
+  if (palMode === "command") {
+    const c = palCmds[i]?.cmd;
+    closePalette();
+    if (c) { noteUsed(c.id); runCommand(c.id); }
+    return;
+  }
   if (palMode === "symbol") {
     const s = palSyms[i]?.sym;
     const origin = palOrigin;
