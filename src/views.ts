@@ -16,6 +16,8 @@ import { keyParts, shortcut } from "./commands";
 import { pathKey } from "./store";
 import { showMenu } from "./menu";
 import { fileIcon, iconImg, UI } from "./icons";
+import { hasChanges, toggleDiff } from "./gitstatus";
+import { commitTitle, shortSha } from "./git";
 import { $, basename, el, fmtSize, winPath } from "./util";
 
 const editorEl = $("#editor");
@@ -75,11 +77,12 @@ export function renderMain(restore = true) {
   }
 }
 
-export function setMdMode(t: Tab, mode: "preview" | "source") {
+/** Show a markdown tab as preview or source; `remember` makes it the default for files opened next. */
+export function setMdMode(t: Tab, mode: "preview" | "source", remember = true) {
   if (!t.md || t.md.mode === mode) return;
   saveMdScroll(t);
   t.md.mode = mode;
-  setSetting("markdown.defaultView", mode);
+  if (remember) setSetting("markdown.defaultView", mode);
   if (app.active !== t) return;
   activate(t);
   if (mode === "source") view.focus();
@@ -244,6 +247,24 @@ export function renderCrumbs() {
       seg.append(b);
     }
     crumbActions.append(seg);
+  }
+  if (t.rev) {
+    const chip = el("span", "rev-chip");
+    chip.title = commitTitle(t.rev);
+    chip.append(el("span", "rev-sha", shortSha(t.rev.sha)), el("span", "rev-summary", t.rev.summary));
+    crumbActions.append(chip);
+    if (app.gitFiles.get(t.path) !== "D") {
+      const b = el("button", "text-btn", "Open File");
+      b.title = "Open the working file";
+      b.onclick = () => openFile(t.path, { pin: true });
+      crumbActions.append(b);
+    }
+  } else if (t.state && (t.diff || hasChanges(t.path))) {
+    const d = el("button", "icon-btn" + (t.diff ? " on" : ""));
+    d.innerHTML = UI.diff;
+    d.title = t.diff ? "Hide changes" : "Show changes against HEAD (Alt+F5 / Shift+Alt+F5: next / previous change)";
+    d.onclick = () => toggleDiff(t);
+    crumbActions.append(d);
   }
   const ed = preferredEditor();
   if (ed) {

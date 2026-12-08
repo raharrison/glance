@@ -20,6 +20,7 @@
           <button class="side-tab active" data-view="files" title="Explorer (Ctrl+Shift+E)">Explorer</button>
           <button class="side-tab" data-view="search" title="Search (Ctrl+Shift+F)">Search</button>
           <button class="side-tab" data-view="outline" title="Outline (Ctrl+Shift+O to jump)">Outline</button>
+          <button class="side-tab" data-view="git" title="Git: changes and file history (Ctrl+Shift+G)">Git</button>
           <span class="spacer"></span>
           <button class="icon-btn side-settings" id="btn-settings" title="Settings (Ctrl+,)"></button>
         </div>
@@ -60,6 +61,12 @@
         </div>
         <div id="view-outline" class="side-view hidden">
           <div id="outline-list"></div>
+        </div>
+        <div id="view-git" class="side-view hidden">
+          <div class="section-head"><span class="section-title">Changes</span><span class="section-count" id="git-changes-count"></span></div>
+          <div id="git-changes"></div>
+          <div class="section-head"><span class="section-title" id="git-history-title">History</span></div>
+          <div id="git-history"></div>
         </div>
       </aside>
       <div id="splitter"></div>

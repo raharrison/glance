@@ -56,6 +56,8 @@ current settings and does not write to it.
 | Ctrl+E | Open current file at the cursor line in your editor |
 | Shift+Alt+C | Copy path of the current file |
 | Alt+Z | Toggle word wrap |
+| Ctrl+Shift+G | Git view: changed files and the history of the active file |
+| Alt+F5 / Shift+Alt+F5 | Next / previous change (against HEAD) |
 
 Single-click opens a file in a preview tab (italic) that gets replaced by the next one.
 Double-click a file or tab to keep it open, or middle-click a file in the tree to open it in a tab of its own.
@@ -64,13 +66,18 @@ Drag tabs to reorder them (Escape cancels); middle-click a tab to close it. Turn
 The tree supports arrow keys, Enter, Space, Home/End and type-to-jump.
 Markdown files open in a rendered preview (local images, relative links, highlighted code blocks); toggle to source in the top-right.
 
+Git: the Git view lists changed files (click one to see its changes against HEAD inline) and the commits of
+the active file (click one to open the file as it was then, with what that commit changed). The diff button
+in the breadcrumb bar shows or hides a working file's changes. Inline blame shows who last changed the
+cursor line; click it to open that commit's version. Turn blame off with the `git.blame` setting.
+
 File icons: [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).
 
 ## Layout
 
 - `src-tauri/src/lib.rs`: backend. Tree listing, file index, file reading. `search.rs`: fuzzy find (nucleo) and
   content search (grep crates, file filters, context lines), with unit tests (`cargo test`).
-  `watch.rs` (live reload), `git.rs` (status + diff hunks), `external.rs` (editors, terminal),
+  `watch.rs` (live reload), `git.rs` (status, diff hunks, file versions, log, blame), `external.rs` (editors, terminal),
   `store.rs` (settings, state and session files; saving before the window closes).
 - `src/app.ts`: live reload events, drag and drop, boot. `src/commands.ts` (command registry, key dispatch),
   `src/actions.ts` (every command and its keys).
@@ -80,5 +87,7 @@ File icons: [material-icon-theme](https://github.com/material-extensions/vscode-
 - `src/main.ts` loads settings and state (`src/store.ts`), then starts the app (`src/app.ts`).
 - `src/settings.ts` (preferences schema and access), `src/settingsview.ts` (settings panel), `src/titlebar.ts` (custom title bar), `src/theme.ts` (colour themes: CSS variables in style.css, code token classes), `src/session.ts` (back/forward, closed tabs, recent files
   and folders, saved sessions), `src/zoom.ts`.
-- `src/project.ts` (open folder), `src/gitstatus.ts`, `src/editors.ts`, `src/contextmenus.ts`.
+- `src/project.ts` (open folder), `src/editors.ts`, `src/contextmenus.ts`.
+- Git: `src/gitstatus.ts` (status, inline diff, blame fetching, change navigation), `src/gitview.ts` (side view),
+  `src/gitblame.ts` (blame decoration), `src/gitgutter.ts`, `src/git.ts` (commit type, helpers).
 - `src/markdown.ts`, `src/find.ts`, `src/outline.ts`, `src/gitgutter.ts`, `src/indentguides.ts`, `src/menu.ts`, `src/icons.ts`, `src/style.css`.

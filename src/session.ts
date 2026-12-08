@@ -2,7 +2,7 @@
 // recent folders, and the session (open tabs, expanded folders) restored when a folder is reopened.
 import { invoke } from "@tauri-apps/api/core";
 import { app, type Loc } from "./state";
-import { activate, applyLoc, captureLoc, lazyTab, needsLoad, openFile, preloadLanguage } from "./tabs";
+import { activate, applyLoc, captureLoc, fileTab, lazyTab, needsLoad, openFile, preloadLanguage } from "./tabs";
 import { tree } from "./sidebar";
 import { getState, pathKey, setState } from "./store";
 import { setting } from "./settings";
@@ -33,7 +33,8 @@ function push(stack: Loc[], loc: Loc, max: number) {
 
 /** Remember the place we are about to leave (or `loc`, captured earlier). */
 export function recordNav(loc?: Loc) {
-  if (!loc && !app.active) return;
+  // a version from git is not a place to go back to (its tab may be gone by then)
+  if (!loc && (!app.active || app.active.rev)) return;
   push(back, loc ?? captureLoc(app.active!), NAV_MAX);
   fwd = [];
 }
@@ -47,7 +48,7 @@ export const navigate = (dir: -1 | 1) => navQueue(() => step(dir));
 async function step(dir: -1 | 1) {
   const from = dir < 0 ? back : fwd;
   const to = dir < 0 ? fwd : back;
-  const cur = app.active ? captureLoc(app.active) : null;
+  const cur = app.active && !app.active.rev ? captureLoc(app.active) : null;
   let loc = from.pop();
   // the place we are at already is not a step
   while (loc && cur && sameSpot(loc, cur)) loc = from.pop();
@@ -58,10 +59,10 @@ async function step(dir: -1 | 1) {
 
 /** Show `loc`, opening its file again if its tab was closed. */
 async function showLoc(loc: Loc, pin: boolean) {
-  let t = app.tabs.find((x) => x.path === loc.path);
+  let t = fileTab(loc.path);
   if (!t) {
     await openFile(loc.path, { pin, noHistory: true });
-    t = app.tabs.find((x) => x.path === loc.path);
+    t = fileTab(loc.path);
     if (!t || app.active !== t) return;
   } else if (t.loading) {
     await t.loading;
@@ -178,10 +179,12 @@ export async function saveSession() {
   clearTimeout(saveTimer);
   const r = sessionRoot;
   if (!r || r !== app.root) return;
+  // versions from git are not kept
+  const tabs = app.tabs.filter((t) => !t.rev);
   const value: Saved = {
     root: r,
-    tabs: app.tabs.map((t) => ({ ...captureLoc(t), ...(t.preview ? { preview: true } : {}) })),
-    active: app.active ? app.tabs.indexOf(app.active) : -1,
+    tabs: tabs.map((t) => ({ ...captureLoc(t), ...(t.preview ? { preview: true } : {}) })),
+    active: app.active ? tabs.indexOf(app.active) : -1,
     expanded: tree.expandedPaths(),
     treeTop: Math.round(tree.scrollTop),
     recent,

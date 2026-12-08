@@ -2,6 +2,7 @@
 import type { EditorState } from "@codemirror/state";
 import type { SearchQuery } from "@codemirror/search";
 import type { Hunk } from "./gitgutter";
+import type { Commit } from "./git";
 
 export type FileContent =
   | { kind: "text"; content: string; size: number; lossy: boolean; encoding: string }
@@ -43,6 +44,12 @@ export type Tab = {
   version: number;
   /** Where to put cursor and scroll once the first load finishes (restored or reopened tabs) */
   restore?: Loc;
+  /** The file as it was in a commit (read-only, never live reloaded or saved in the session) */
+  rev?: Commit;
+  /** Working file: show the changes against HEAD inline */
+  diff?: boolean;
+  /** Version + HEAD the blame was fetched for, so it is fetched once per version */
+  blameKey?: string;
 };
 
 export const app = {
@@ -59,6 +66,8 @@ export const app = {
   /** Absolute path -> git status letter */
   gitFiles: new Map<string, string>(),
   gitBranch: null as string | null,
+  /** Commit HEAD points at; null outside a repository or before the first commit */
+  gitHead: null as string | null,
   /** Sidebar search term, highlighted in files opened from the results */
   resultQuery: null as SearchQuery | null,
 };

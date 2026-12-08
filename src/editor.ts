@@ -9,6 +9,7 @@ import { search, searchKeymap, highlightSelectionMatches, gotoLine } from "@code
 import { defaultKeymap } from "@codemirror/commands";
 import { createFindPanel, jumpField, setJump, resultHighlight, resultQueryOf, setResultQuery } from "./find";
 import { gitGutter } from "./gitgutter";
+import { blameField } from "./gitblame";
 import { indentGuides } from "./indentguides";
 import { codeHighlighter, isDarkTheme } from "./theme";
 import { app, type Tab } from "./state";
@@ -85,15 +86,19 @@ const common: Extension[] = [
   }),
   jumpField,
   resultHighlight,
+  blameField,
   keymap.of([{ key: "Mod-g", run: gotoLine }, ...searchKeymap, ...foldKeymap, ...defaultKeymap]),
   syntaxHighlighting(codeHighlighter),
   editorTheme,
   EditorView.updateListener.of((u) => { if (u.selectionSet) onSelection(); }),
 ];
 
-/** Extensions for a document; `big` turns off the costlier extras. */
-export function extensions(lang: Extension | null, big: boolean): Extension[] {
-  return [prefsComp.of(prefs), common, big ? [] : highlightSelectionMatches(), lang ?? []];
+/** Holds the inline diff of a document (gitstatus.ts), empty when there is none */
+export const diffComp = new Compartment();
+
+/** Extensions for a document; `big` turns off the costlier extras; `diff` is the inline diff, if any. */
+export function extensions(lang: Extension | null, big: boolean, diff: Extension = []): Extension[] {
+  return [prefsComp.of(prefs), common, big ? [] : highlightSelectionMatches(), lang ?? [], diffComp.of(diff)];
 }
 
 export const view = new EditorView({ parent: $("#editor"), state: EditorState.create({ extensions: extensions(null, false) }) });
@@ -157,6 +162,12 @@ export const isShown = (t: Tab | null): t is Tab => !!t && app.shownTab === t;
 
 /** Current state of a text tab, wherever it lives. */
 export const liveState = (t: Tab) => (app.shownTab === t ? view.state : t.state);
+
+/** Apply effects to a tab's state, wherever it lives. */
+export function dispatchTab(t: Tab, effects: StateEffect<unknown> | StateEffect<unknown>[]) {
+  if (app.shownTab === t) view.dispatch({ effects });
+  else if (t.state) t.state = t.state.update({ effects }).state;
+}
 
 /** Select `c0..c1` on `line` (1-based) of the shown document, scroll it to the centre and mark it. */
 export function jumpTo(line: number, c0 = 0, c1 = c0, focus = true) {

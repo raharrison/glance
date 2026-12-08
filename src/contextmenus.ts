@@ -8,6 +8,7 @@ import { editorName, openInEditor, openTerminal, revealInExplorer } from "./edit
 import { showMenu, type MenuItem } from "./menu";
 import { setting } from "./settings";
 import { available, getCommand, runCommand, shortcut } from "./commands";
+import { inRepo } from "./gitstatus";
 import { basename, copyText, dirname, winPath } from "./util";
 
 /** A menu item that runs command `id` as it is, with its title (or `label`) and key; disabled when it can't run. */
@@ -86,6 +87,13 @@ export function contentMenu(x: number, y: number) {
     { label: "Find in Files", shortcut: shortcut("search.focus"), disabled: !sel || sel.includes("\n"), action: () => searchFor(sel) },
   ];
   if (inEditor) items.push(cmd("file.gotoSymbol", "Go to Symbol…"));
+  if (inRepo()) {
+    items.push("sep");
+    if (t.rev) items.push(cmd("git.openWorkingFile"));
+    else if (t.state) items.push({ ...cmd("git.toggleDiff", "Show Changes"), checked: !!t.diff });
+    if (inEditor) items.push(cmd("git.nextChange"), cmd("git.previousChange"));
+    items.push(cmd("git.fileHistory"));
+  }
   items.push(
     "sep",
     { label: `Open in ${editorName()}${inEditor ? ` at Line ${line}` : ""}`, shortcut: shortcut("file.openInEditor"), action: () => openInEditor() },

@@ -26,13 +26,6 @@
 - [ ] Log file mode: tail -f style follow for growing files
 - [ ] Better large-file handling: stream / page files bigger than 50 MB instead of refusing
 
-## Git
-
-- [ ] Inline blame for the current line
-- [ ] Diff view of the current file against HEAD
-- [ ] File history (log for the current file)
-- [ ] Changed files list in the sidebar
-
 ## Settings and polish
 
 - [ ] Single-instance: opening a second folder reuses / adds to the running app
@@ -40,6 +33,10 @@
 
 ## Done
 
+- [x] Git view (`Ctrl+Shift+G`): changed files (click shows the changes) and the history of the active file
+- [x] Inline diff against HEAD (diff button in the breadcrumb bar), `Alt+F5` / `Shift+Alt+F5` next / previous change
+- [x] Inline blame for the cursor line (setting `git.blame`); click it to see that commit's changes
+- [x] File versions from git open as read-only tabs showing what the commit changed
 - [x] Renamed to Glance
 - [x] Startup: timings built in (Developer: Startup Timings), icons load only when shown (bundle 2.1 MB -> 0.9 MB),
   settings handed to the page up front, window shown once fully drawn (no white or wrong-theme flash)

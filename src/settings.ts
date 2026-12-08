@@ -120,6 +120,12 @@ export const schema = {
     title: "Context lines",
     description: "Lines shown before and after each search result when context is turned on in the search panel.",
   }),
+  "git.blame": bool(true, {
+    section: "Git",
+    title: "Inline blame",
+    description: "Show who last changed the cursor line, and when, at the end of the line. "
+      + "Click it to see what that commit changed in the file.",
+  }),
   "external.editor": str("", {
     section: "Open in Editor",
     title: "Editor",

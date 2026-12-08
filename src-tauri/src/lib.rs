@@ -15,7 +15,7 @@ mod search;
 mod store;
 mod watch;
 
-const MAX_TEXT_BYTES: u64 = 50 * 1024 * 1024;
+pub(crate) const MAX_TEXT_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 30 * 1024 * 1024;
 
 #[derive(Default)]
@@ -202,7 +202,7 @@ async fn list_dir(path: String, show_ignored: bool) -> Result<Vec<Entry>, String
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
-enum FileContent {
+pub(crate) enum FileContent {
     Text { content: String, size: u64, lossy: bool, encoding: &'static str },
     Binary { size: u64 },
     /// Displayed straight from disk through the asset protocol
@@ -242,25 +242,30 @@ async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
         return Ok(FileContent::Large { size });
     }
     let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+    Ok(decode_text(&bytes, size, force))
+}
 
+/// File bytes as text (UTF-8, or UTF-16 with a byte order mark), or Binary when they look like it
+/// (unless `force`). Also used for file versions read from git.
+pub(crate) fn decode_text(bytes: &[u8], size: u64, force: bool) -> FileContent {
     if bytes.starts_with(&[0xFF, 0xFE]) {
-        return Ok(FileContent::Text { content: decode_utf16(&bytes[2..], true), size, lossy: false, encoding: "UTF-16 LE" });
+        return FileContent::Text { content: decode_utf16(&bytes[2..], true), size, lossy: false, encoding: "UTF-16 LE" };
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        return Ok(FileContent::Text { content: decode_utf16(&bytes[2..], false), size, lossy: false, encoding: "UTF-16 BE" });
+        return FileContent::Text { content: decode_utf16(&bytes[2..], false), size, lossy: false, encoding: "UTF-16 BE" };
     }
 
     let head = &bytes[..bytes.len().min(8192)];
     if head.contains(&0) && !force {
-        return Ok(FileContent::Binary { size });
+        return FileContent::Binary { size };
     }
 
-    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let (content, lossy) = match std::str::from_utf8(body) {
         Ok(s) => (s.to_owned(), false),
         Err(_) => (String::from_utf8_lossy(body).into_owned(), true),
     };
-    Ok(FileContent::Text { content, size, lossy, encoding: "UTF-8" })
+    FileContent::Text { content, size, lossy, encoding: "UTF-8" }
 }
 
 /// Which of `paths` (absolute) are existing files. Used to drop vanished files from a restored session.
@@ -346,6 +351,9 @@ window.__GLANCE_ROOT__ = {root};", store.boot_script());
             search::cancel_search,
             git::git_status,
             git::git_diff,
+            git::git_show,
+            git::git_log,
+            git::git_blame,
             external::detect_editors,
             external::open_in_editor,
             external::open_terminal,

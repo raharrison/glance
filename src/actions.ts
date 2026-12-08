@@ -17,6 +17,9 @@ import { zoom } from "./zoom";
 import { openSettings, openSettingsFile } from "./settingsview";
 import { basename, copyText, toast, winPath } from "./util";
 import { startupTimings } from "./startup";
+import { gotoChange, inRepo, toggleDiff } from "./gitstatus";
+import { openChange } from "./gitview";
+import { openFile } from "./tabs";
 
 const hasTab = () => !!app.active;
 const hasRoot = () => !!app.root;
@@ -125,6 +128,32 @@ command({
 command({ id: "view.zoomIn", category: "View", title: "Zoom In", keys: ["Ctrl+=", "Ctrl+Shift++", "Ctrl++"], run: () => zoom(1) });
 command({ id: "view.zoomOut", category: "View", title: "Zoom Out", keys: ["Ctrl+-", "Ctrl+Shift+_"], run: () => zoom(-1) });
 command({ id: "view.zoomReset", category: "View", title: "Reset Zoom", keys: ["Ctrl+0"], run: () => zoom(0) });
+
+// ------------------------------------------------------------------ git
+
+const workingText = () => !!app.active?.state && !app.active.rev;
+command({ id: "view.git", category: "View", title: "Show Git", keys: ["Ctrl+Shift+G"], run: () => showSideView("git") });
+command({
+  id: "git.toggleDiff", category: "Git", title: "Toggle Changes (Compare with HEAD)",
+  when: () => inRepo() && workingText(), run: () => toggleDiff(app.active!),
+});
+command({
+  id: "git.openChanges", category: "Git", title: "Open Changes",
+  when: () => inRepo() && !!app.active && !app.active.rev && app.gitFiles.has(app.active.path),
+  run: () => openChange(app.active!.path, true),
+});
+command({ id: "git.nextChange", category: "Git", title: "Next Change", keys: ["Alt+F5"], when: editorShown, run: () => gotoChange(1) });
+command({ id: "git.previousChange", category: "Git", title: "Previous Change", keys: ["Shift+Alt+F5"], when: editorShown, run: () => gotoChange(-1) });
+command({ id: "git.fileHistory", category: "Git", title: "Show File History", when: () => inRepo() && hasTab(), run: () => showSideView("git") });
+command({
+  id: "git.toggleBlame", category: "Git", title: "Toggle Inline Blame",
+  run: () => setSetting("git.blame", !setting("git.blame")),
+});
+command({
+  id: "git.openWorkingFile", category: "Git", title: "Open Working File",
+  when: () => !!app.active?.rev && app.gitFiles.get(app.active.path) !== "D",
+  run: () => openFile(app.active!.path, { pin: true }),
+});
 
 // ------------------------------------------------------------------ preferences
 

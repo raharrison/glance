@@ -6,6 +6,7 @@ import { openFile } from "./tabs";
 import { treeMenu } from "./contextmenus";
 import { focusSearch } from "./search";
 import { renderOutline } from "./outlineview";
+import { renderGitView } from "./gitview";
 import { openRecentRoot, pickFolder, refreshProject } from "./project";
 import { clearRecentRoots, recentRoots, scheduleSave } from "./session";
 import { getState, pathKey, setState } from "./store";
@@ -25,13 +26,17 @@ tree.onChange = () => scheduleSave();
 
 const sidebar = $("#sidebar");
 
-export function showSideView(name: "files" | "search" | "outline") {
+export type SideView = "files" | "search" | "outline" | "git";
+
+export function showSideView(name: SideView) {
   sidebar.classList.remove("collapsed");
   document.querySelectorAll<HTMLElement>(".side-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   $("#view-files").classList.toggle("hidden", name !== "files");
   $("#view-search").classList.toggle("hidden", name !== "search");
   $("#view-outline").classList.toggle("hidden", name !== "outline");
+  $("#view-git").classList.toggle("hidden", name !== "git");
   if (name === "outline") renderOutline();
+  if (name === "git") renderGitView();
 }
 
 export function toggleSidebar() {
@@ -47,7 +52,7 @@ export function revealInTree(path: string) {
 }
 
 document.querySelectorAll<HTMLElement>(".side-tab").forEach((b) => {
-  b.onclick = () => (b.dataset.view === "search" ? focusSearch() : showSideView(b.dataset.view as "files" | "outline"));
+  b.onclick = () => (b.dataset.view === "search" ? focusSearch() : showSideView(b.dataset.view as SideView));
 });
 
 const iconBtn = (id: string, svg: string, fn: () => void) => {

@@ -11,7 +11,9 @@ import { reopenFindPanel, resultQueryOf, setResultQuery } from "./find";
 import { isMarkdown } from "./markdown";
 import { renderCrumbs, renderMain, saveMdScroll, showAnchor, updateStatus } from "./views";
 import { renderOutline } from "./outlineview";
-import { updateTabGit } from "./gitstatus";
+import { diffBase, diffExtension, ensureBlame, loadMerge, updateTabGit } from "./gitstatus";
+import { renderGitView } from "./gitview";
+import { commitTitle, gitShow, shortSha, type Commit } from "./git";
 import { tree } from "./sidebar";
 import { tabBarMenu, tabMenu } from "./contextmenus";
 import { fileIcon, iconImg, UI } from "./icons";
@@ -34,15 +36,21 @@ export const BIG_DOC = 3_000_000;
  */
 async function loadTab(tab: Tab): Promise<boolean> {
   const seq = ++tab.loadSeq;
+  const rev = tab.rev;
+  // what the inline diff compares with, if there is one
+  const baseP = diffBase(tab).catch(() => null);
   let content: FileContent | undefined;
   let error: string | undefined;
   try {
-    content = await invoke<FileContent>("read_file", { path: tab.path, force: !!tab.force });
+    content = rev
+      ? await gitShow(tab.path, rev.sha, rev.path)
+      : await invoke<FileContent>("read_file", { path: tab.path, force: !!tab.force });
   } catch (e) {
     error = String(e);
   }
   let state: EditorState | undefined;
   let lang: string | undefined;
+  let base: string | null = null;
   if (content?.kind === "text") {
     const text = content.content;
     const big = text.length > BIG_DOC;
@@ -52,7 +60,12 @@ async function loadTab(tab: Tab): Promise<boolean> {
     if (desc && !big) {
       try { support = await desc.load(); } catch { /* plain text */ }
     }
-    state = EditorState.create({ doc: text, extensions: extensions(support, big) });
+    base = await baseP;
+    if (big && tab.diff) tab.diff = false; // too large to compare
+    if (big) base = null;
+    if (base != null) await loadMerge();
+    const diff = base != null ? diffExtension(base, !!rev) : [];
+    state = EditorState.create({ doc: text, extensions: extensions(support, big, diff) });
     content.content = ""; // the doc lives in the editor state now
   }
   if (seq !== tab.loadSeq) return false;
@@ -63,7 +76,8 @@ async function loadTab(tab: Tab): Promise<boolean> {
   Object.assign(tab, { content, error, state, lang, topPos: undefined, hunks: undefined });
   tab.version++;
   if (state && isMarkdown(tab.name) && !tab.md) {
-    tab.md = { mode: setting("markdown.defaultView"), scroll: 0 };
+    // the changes of a commit only show in the source
+    tab.md = { mode: base != null ? "source" : setting("markdown.defaultView"), scroll: 0 };
   }
   if (state) updateTabGit(tab);
   return true;
@@ -105,6 +119,7 @@ export async function reloadTab(t: Tab) {
     renderCrumbs();
     renderOutline();
     updateStatus();
+    ensureBlame(t);
   }
 }
 
@@ -172,20 +187,43 @@ export const lazyTab = (loc: Loc, preview: boolean): Tab =>
 
 let openSeq = 0;
 
+/** A new tab, put after the active one (or in place of the preview tab). */
+function newTab(path: string, pin: boolean | undefined, rev?: Commit): Tab {
+  const tab: Tab = { path, name: basename(path), preview: !pin && setting("tabs.preview"), loadSeq: 0, version: 0, rev };
+  const pi = app.tabs.findIndex((t) => t.preview);
+  if (pi >= 0 && tab.preview) {
+    app.tabs[pi] = tab; // the new preview tab replaces the old one
+  } else {
+    // the active tab may already be gone (a replaced preview tab): then append
+    const ai = app.active ? app.tabs.indexOf(app.active) : -1;
+    app.tabs.splice(ai >= 0 ? ai + 1 : app.tabs.length, 0, tab);
+  }
+  startLoad(tab);
+  return tab;
+}
+
+/** The tab of the working file `path` (not of one of its versions). */
+export const fileTab = (path: string) => app.tabs.find((t) => t.path === path && !t.rev);
+
+/** Open the file as it was in commit `rev`, with what the commit changed in it. */
+export async function openRevision(path: string, rev: Commit, opts: { pin?: boolean } = {}) {
+  const seq = ++openSeq;
+  let tab = app.tabs.find((t) => t.path === path && t.rev?.sha === rev.sha);
+  if (!tab) tab = newTab(path, opts.pin, rev);
+  else if (opts.pin) tab.preview = false;
+  if (tab.loading) {
+    renderTabs();
+    await tab.loading;
+    if (seq !== openSeq || !app.tabs.includes(tab)) return;
+  }
+  activate(tab);
+}
+
 export async function openFile(path: string, opts: OpenOpts = {}) {
   const seq = ++openSeq;
-  let tab = app.tabs.find((t) => t.path === path);
+  let tab = fileTab(path);
   if (!tab) {
-    tab = { path, name: basename(path), preview: !opts.pin && setting("tabs.preview"), loadSeq: 0, version: 0 };
-    const pi = app.tabs.findIndex((t) => t.preview);
-    if (pi >= 0 && tab.preview) {
-      app.tabs[pi] = tab; // the new preview tab replaces the old one
-    } else {
-      // the active tab may already be gone (a replaced preview tab): then append
-      const ai = app.active ? app.tabs.indexOf(app.active) : -1;
-      app.tabs.splice(ai >= 0 ? ai + 1 : app.tabs.length, 0, tab);
-    }
-    startLoad(tab);
+    tab = newTab(path, opts.pin);
   } else {
     if (opts.pin) tab.preview = false;
     if (needsLoad(tab)) startLoad(tab);
@@ -214,7 +252,7 @@ export function activate(tab: Tab | null, restore = true, history = true) {
   if (history && tab !== app.active) recordNav();
   app.active = tab;
   if (tab) {
-    touchRecent(tab.path);
+    if (!tab.rev) touchRecent(tab.path);
     if (needsLoad(tab)) {
       startLoad(tab);
       tab.loading!.then(() => { if (app.active === tab && app.tabs.includes(tab)) activate(tab, true, false); });
@@ -227,6 +265,8 @@ export function activate(tab: Tab | null, restore = true, history = true) {
   if (tab) tree.reveal(tab.path);
   updateStatus();
   renderOutline();
+  renderGitView();
+  ensureBlame(tab);
   scheduleSave();
 }
 
@@ -234,7 +274,8 @@ export function activate(tab: Tab | null, restore = true, history = true) {
 export function closeTabs(list: Tab[]) {
   const closing = new Set(list);
   if (!closing.size) return;
-  noteClosed(app.tabs.filter((t) => closing.has(t)).map(captureLoc));
+  // versions from git are not reopened
+  noteClosed(app.tabs.filter((t) => closing.has(t) && !t.rev).map(captureLoc));
   const a = app.active;
   let next = a;
   if (a && closing.has(a)) {
@@ -386,10 +427,11 @@ export function renderTabs() {
   for (const t of app.tabs) names.set(t.name, (names.get(t.name) ?? 0) + 1);
   for (const t of app.tabs) {
     const d = el("div", "tab" + (t === app.active ? " active" : "") + (t.preview ? " preview" : ""));
-    d.title = relPath(t.path) + (t.preview ? "\nPreview tab: double-click to keep open" : "");
-    const g = app.gitFiles.get(t.path);
+    d.title = relPath(t.path) + (t.rev ? `\n\n${commitTitle(t.rev)}` : "") + (t.preview ? "\n\nPreview tab: double-click to keep open" : "");
+    const g = t.rev ? undefined : app.gitFiles.get(t.path);
     d.append(iconImg(fileIcon(t.name)), el("span", "tab-name" + (g ? " git-" + g : ""), t.name));
-    if ((names.get(t.name) ?? 0) > 1) d.append(el("span", "tab-hint", basename(dirname(t.path))));
+    if (t.rev) d.append(el("span", "tab-hint tab-rev", shortSha(t.rev.sha)));
+    else if ((names.get(t.name) ?? 0) > 1) d.append(el("span", "tab-hint", basename(dirname(t.path))));
     const x = el("span", "tab-close");
     x.innerHTML = UI.close;
     x.onclick = (e) => { e.stopPropagation(); closeTab(t); };

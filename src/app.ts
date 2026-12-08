@@ -8,7 +8,7 @@ import { activate, openFile, reloadTab } from "./tabs";
 import { updateStatus } from "./views";
 import { tree } from "./sidebar";
 import { scheduleOutlineSync } from "./outlineview";
-import { scheduleGit } from "./gitstatus";
+import { ensureBlame, scheduleGit } from "./gitstatus";
 import { contentMenu } from "./contextmenus";
 import { setRoot } from "./project";
 import { showWindow } from "./titlebar";
@@ -22,7 +22,7 @@ import { mark } from "./startup";
 
 mark("app code loaded");
 
-onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleSave(); });
+onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleSave(); ensureBlame(app.active); });
 
 // cursor and scroll positions are part of the saved session
 view.scrollDOM.addEventListener("scroll", () => scheduleSave(), { passive: true });
@@ -61,7 +61,7 @@ listen<{ paths: string[]; structure: boolean; git: boolean; rescan: boolean }>("
   if (payload.structure) tree.refresh();
   if (payload.git) scheduleGit();
   const changed = new Set(payload.paths);
-  for (const t of app.tabs) if (payload.rescan || changed.has(t.path)) reloadTab(t);
+  for (const t of app.tabs) if (!t.rev && (payload.rescan || changed.has(t.path))) reloadTab(t);
 });
 
 // ------------------------------------------------------------------ drag and drop
