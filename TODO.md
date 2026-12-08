@@ -36,11 +36,13 @@
 ## Settings and polish
 
 - [ ] Single-instance: opening a second folder reuses / adds to the running app
-- [ ] Startup time profiling; lazy-load the icon set and language grammars
 - [ ] Installer (MSI / NSIS via `tauri build` bundling) and auto-update
 
 ## Done
 
+- [x] Renamed to Glance
+- [x] Startup: timings built in (Developer: Startup Timings), icons load only when shown (bundle 2.1 MB -> 0.9 MB),
+  settings handed to the page up front, window shown once fully drawn (no white or wrong-theme flash)
 - [x] Custom title bar in the theme's colours (setting `window.customTitleBar`, off = the Windows one); settings gear in the sidebar
 - [x] Search: file filters (`*.rs, src/**, !tests/`), search ignored files, context lines, collapse / expand all,
   history (Alt+Up / Alt+Down and a menu); `Ctrl+P` matches `a/b` queries segment by segment
