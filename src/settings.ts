@@ -52,6 +52,11 @@ export const schema = {
     title: "UI font family",
     description: "Font of everything outside the editor. Empty: Segoe UI. Use Zoom to make the whole window bigger or smaller.",
   }),
+  "window.customTitleBar": bool(true, {
+    section: "Appearance",
+    title: "Custom title bar",
+    description: "A taller title bar in the theme's colours, drawn by codeview. Off: the standard Windows title bar.",
+  }),
   "window.zoom": num(1, 0.5, 2.5, 0.1, {
     section: "Appearance",
     title: "Zoom",

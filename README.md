@@ -78,7 +78,7 @@ File icons: [material-icon-theme](https://github.com/material-extensions/vscode-
 - `src/tabs.ts` (open / load / reload / close), `src/views.ts` (content area, breadcrumbs, status bar).
 - `src/sidebar.ts` + `src/tree.ts` (file tree), `src/search.ts`, `src/outlineview.ts`, `src/palette.ts`.
 - `src/main.ts` loads settings and state (`src/store.ts`), then starts the app (`src/app.ts`).
-- `src/settings.ts` (preferences schema and access), `src/settingsview.ts` (settings panel), `src/theme.ts` (colour themes: CSS variables in style.css, code token classes), `src/session.ts` (back/forward, closed tabs, recent files
+- `src/settings.ts` (preferences schema and access), `src/settingsview.ts` (settings panel), `src/titlebar.ts` (custom title bar), `src/theme.ts` (colour themes: CSS variables in style.css, code token classes), `src/session.ts` (back/forward, closed tabs, recent files
   and folders, saved sessions), `src/zoom.ts`.
 - `src/project.ts` (open folder), `src/gitstatus.ts`, `src/editors.ts`, `src/contextmenus.ts`.
 - `src/markdown.ts`, `src/find.ts`, `src/outline.ts`, `src/gitgutter.ts`, `src/indentguides.ts`, `src/menu.ts`, `src/icons.ts`, `src/style.css`.

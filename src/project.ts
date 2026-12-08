@@ -1,7 +1,6 @@
 // The open folder: switching, refreshing and the file index status.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { app } from "./state";
 import { activate, closeAllTabs } from "./tabs";
@@ -12,6 +11,7 @@ import { refreshGit, resetGit } from "./gitstatus";
 import { paletteOpen, queryPalette } from "./palette";
 import { addRecentRoot, leaveRoot, removeRecentRoot, restoreSession } from "./session";
 import { $, basename, toast } from "./util";
+import { setWindowTitle } from "./titlebar";
 
 let rootSeq = 0;
 
@@ -37,7 +37,7 @@ export async function setRoot(path: string): Promise<boolean> {
   const name = basename(r) || r;
   $("#root-name").textContent = name;
   $("#root-name").title = `${r}\nClick for recent folders`;
-  getCurrentWindow().setTitle(`${name} - codeview`).catch(() => {});
+  setWindowTitle(name);
   resetSearch();
   resetGit();
   activate(null, true, false);

@@ -41,6 +41,7 @@
 
 ## Done
 
+- [x] Custom title bar in the theme's colours (setting `window.customTitleBar`, off = the Windows one); settings gear in the sidebar
 - [x] Search: file filters (`*.rs, src/**, !tests/`), search ignored files, context lines, collapse / expand all,
   history (Alt+Up / Alt+Down and a menu); `Ctrl+P` matches `a/b` queries segment by segment
 - [x] Drag tabs to reorder them (Escape cancels); middle-click a file in the tree to open it in its own tab
