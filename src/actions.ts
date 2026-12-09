@@ -16,7 +16,7 @@ import { setSetting, setting, THEMES } from "./settings";
 import { showMenu } from "./menu";
 import { zoom } from "./zoom";
 import { openSettings, openSettingsFile } from "./settingsview";
-import { basename, copyText, toast, winPath } from "./util";
+import { basename, copyText, toast, nativePath } from "./util";
 import { startupTimings } from "./startup";
 import { gotoChange, inRepo, toggleDiff } from "./gitstatus";
 import { openChange } from "./gitview";
@@ -71,7 +71,7 @@ command({
 });
 command({
   id: "file.copyPath", category: "File", title: "Copy Path", keys: ["Shift+Alt+C"], when: hasTab,
-  run: () => copyText(winPath(app.active!.path), "path"),
+  run: () => copyText(nativePath(app.active!.path), "path"),
 });
 command({
   id: "file.copyRelativePath", category: "File", title: "Copy Relative Path", when: hasTab,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { basename, dirname, fmtSize, safeDecode, serial, winPath } from "../../src/util";
+import { basename, dirname, fmtSize, isWindows, nativePath, safeDecode, serial } from "../../src/util";
 
 describe("paths", () => {
   test("basename and dirname", () => {
@@ -11,9 +11,11 @@ describe("paths", () => {
     expect(dirname("/c.txt")).toBe("");
   });
 
-  test("winPath turns slashes round", () => {
-    expect(winPath("C:/a/b")).toBe("C:\\a\\b");
-    expect(winPath("//server/share/x")).toBe("\\\\server\\share\\x");
+  test("nativePath: backslashes on Windows only", () => {
+    // the tests run as Windows (tests/setup.ts sets the user agent)
+    expect(isWindows).toBe(true);
+    expect(nativePath("C:/a/b")).toBe("C:\\a\\b");
+    expect(nativePath("//server/share/x")).toBe("\\\\server\\share\\x");
   });
 });
 

@@ -26,14 +26,17 @@ fn which(name: &str) -> Option<PathBuf> {
     which_in(&std::env::var_os("PATH")?, name)
 }
 
-/// `name` (.exe, .cmd, .bat or .com) in the folders of `path` (a PATH value).
+/// Endings a program's file name can have: on Windows .exe, .cmd, .bat or .com, elsewhere none
+const PROGRAM_EXTS: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat", ".com"] } else { &[""] };
+
+/// Program `name` in the folders of `path` (a PATH value).
 fn which_in(path: &OsStr, name: &str) -> Option<PathBuf> {
     // only absolute entries: a relative one ("." or "") would find a program in the current
     // folder, which may be the (untrusted) folder being viewed
     for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
-        for ext in [".exe", ".cmd", ".bat", ".com"] {
+        for ext in PROGRAM_EXTS {
             let c = dir.join(format!("{name}{ext}"));
-            if exists(&c) {
+            if exists(&c) && !c.is_dir() {
                 return Some(c);
             }
         }
@@ -99,15 +102,18 @@ pub async fn detect_editors() -> Vec<EditorInfo> {
     v
 }
 
-fn win_path(p: &str) -> String {
-    p.replace('/', "\\")
+/// A path from the page (forward slashes) as the system writes it: backslashes on Windows.
+fn native_path(p: &str) -> String {
+    if cfg!(windows) { p.replace('/', "\\") } else { p.to_string() }
 }
 
-/// Files the default app would run rather than show (Windows Script Host runs `.js` and `.vbs`).
+/// Files the default app would run rather than show (Windows Script Host runs `.js` and `.vbs`; on Linux
+/// and macOS, desktop entries, AppImages and scripts can be run by the file manager).
 fn runs_when_opened(path: &str) -> bool {
     const EXTS: &[&str] = &[
         "exe", "com", "scr", "pif", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msp",
         "lnk", "url", "cpl", "jar", "reg", "application", "appref-ms", "ps1", "msc", "scf", "inf",
+        "sh", "desktop", "appimage", "run", "command", "app",
     ];
     Path::new(path)
         .extension()
@@ -117,7 +123,7 @@ fn runs_when_opened(path: &str) -> bool {
 
 #[tauri::command]
 pub async fn open_in_editor(editor: String, path: String, line: u32, col: u32) -> Result<(), String> {
-    let file = win_path(&path);
+    let file = native_path(&path);
     if editor == "default" {
         // a viewer must not run the files it shows: "open in editor" on a script would run it
         if runs_when_opened(&file) {
@@ -142,26 +148,45 @@ pub async fn open_in_editor(editor: String, path: String, line: u32, col: u32) -
 
 #[tauri::command]
 pub async fn open_terminal(dir: String) -> Result<(), String> {
-    let dir = win_path(&dir);
-    let res = if let Some(wt) = which("wt") {
+    terminal(&native_path(&dir)).map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Windows Terminal, else Git Bash, else a console window
+#[cfg(windows)]
+fn terminal(dir: &str) -> std::io::Result<std::process::Child> {
+    if let Some(wt) = which("wt") {
         // wt treats a bare ';' anywhere in its arguments as a command separator
-        Command::new(wt).arg("-d").arg(dir.replace(';', r"\;")).spawn()
-    } else {
-        let git_bash = PathBuf::from(expand(r"%ProgramFiles%\Git\git-bash.exe"));
-        if exists(&git_bash) {
-            Command::new(git_bash).arg(format!("--cd={dir}")).spawn()
-        } else {
-            let mut c = Command::new("cmd.exe");
-            c.current_dir(&dir);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                c.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
-            }
-            c.spawn()
-        }
-    };
-    res.map(|_| ()).map_err(|e| e.to_string())
+        return Command::new(wt).arg("-d").arg(dir.replace(';', r"\;")).spawn();
+    }
+    let git_bash = PathBuf::from(expand(r"%ProgramFiles%\Git\git-bash.exe"));
+    if exists(&git_bash) {
+        return Command::new(git_bash).arg(format!("--cd={dir}")).spawn();
+    }
+    use std::os::windows::process::CommandExt;
+    let mut c = Command::new("cmd.exe");
+    c.current_dir(dir).creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+    c.spawn()
+}
+
+/// Terminal.app, opened at the folder
+#[cfg(target_os = "macos")]
+fn terminal(dir: &str) -> std::io::Result<std::process::Child> {
+    Command::new("open").args(["-a", "Terminal", dir]).spawn()
+}
+
+/// The desktop's terminal, started in the folder: the Debian / Ubuntu default, else the first of the
+/// common ones that is installed
+#[cfg(all(unix, not(target_os = "macos")))]
+fn terminal(dir: &str) -> std::io::Result<std::process::Child> {
+    const TERMINALS: &[&str] = &[
+        "x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "kgx", "alacritty", "kitty",
+        "wezterm", "foot", "xterm",
+    ];
+    let exe = TERMINALS
+        .iter()
+        .find_map(|t| which(t))
+        .ok_or_else(|| std::io::Error::other("No terminal found (tried x-terminal-emulator, gnome-terminal, konsole, xterm and others)"))?;
+    Command::new(exe).current_dir(dir).spawn()
 }
 
 #[cfg(test)]
@@ -180,7 +205,7 @@ mod tests {
 
     #[test]
     fn more_files_that_would_run() {
-        for p in ["C:/a/x.HTA", "C:/a/x.msi", "C:/a/x.reg", "C:/a/x.jar", "C:/a/x.url", "C:/a/x.scr", "C:/a/x.appref-ms"] {
+        for p in ["C:/a/x.HTA", "C:/a/x.msi", "C:/a/x.reg", "C:/a/x.jar", "C:/a/x.url", "C:/a/x.scr", "C:/a/x.appref-ms", "/a/x.sh", "/a/x.desktop", "/a/x.AppImage"] {
             assert!(runs_when_opened(p), "{p}");
         }
         // only the last extension counts; no extension is not a program
@@ -191,7 +216,8 @@ mod tests {
 
     #[test]
     fn paths_and_variables() {
-        assert_eq!(win_path("C:/a/b c/d.txt"), r"C:\a\b c\d.txt");
+        let want = if cfg!(windows) { r"C:\a\b c\d.txt" } else { "C:/a/b c/d.txt" };
+        assert_eq!(native_path("C:/a/b c/d.txt"), want);
         if let Ok(v) = std::env::var("USERPROFILE") {
             assert_eq!(expand(r"%USERPROFILE%\x"), format!(r"{v}\x"));
         }
@@ -200,29 +226,21 @@ mod tests {
 
     #[test]
     fn which_ignores_relative_path_entries() {
-        // a program in a folder named relatively (maybe the folder being viewed) is never picked up
-        let d = crate::testutil::TempDir::new("which");
-        d.write("glance-fake-tool.cmd", "");
-        let cwd = std::env::current_dir().unwrap();
-        let rel = pathdiff(d.path(), &cwd);
-        assert!(rel.join("glance-fake-tool.cmd").exists(), "test setup: reachable relatively");
-        assert_eq!(which_in(rel.as_os_str(), "glance-fake-tool"), None);
-        assert_eq!(which_in(OsStr::new(""), "glance-fake-tool"), None);
-        let list = std::env::join_paths([rel.clone(), d.path().to_path_buf()]).unwrap();
-        assert_eq!(which_in(&list, "glance-fake-tool"), Some(d.join("glance-fake-tool.cmd")));
-        assert_eq!(which_in(&list, "missing-tool"), None);
-    }
-
-    /// `to` relative to `from` (both absolute, same drive): "..\..\x"
-    fn pathdiff(to: &Path, from: &Path) -> PathBuf {
-        let (t, f): (Vec<_>, Vec<_>) = (to.components().collect(), from.components().collect());
-        let common = t.iter().zip(&f).take_while(|(a, b)| a == b).count();
-        let mut out = PathBuf::new();
-        for _ in common..f.len() {
-            out.push("..");
-        }
-        for c in &t[common..] {
-            out.push(c);
-        }
-        out
+        // a program in a folder named relatively (maybe the folder being viewed) is never picked up.
+        // The folder is under the working folder (target/), so it can be named relatively: a temp
+        // folder may be on another drive (as on CI runners).
+        let rel = PathBuf::from(format!("target/glance-which-test-{}", std::process::id()));
+        std::fs::create_dir_all(&rel).unwrap();
+        let file = format!("glance-fake-tool{}", if cfg!(windows) { ".cmd" } else { "" });
+        std::fs::write(rel.join(&file), "").unwrap();
+        let abs = std::fs::canonicalize(&rel).unwrap();
+        let abs = PathBuf::from(abs.to_string_lossy().trim_start_matches(r"\\?\"));
+        let found = (
+            which_in(rel.as_os_str(), "glance-fake-tool"),
+            which_in(OsStr::new(""), "glance-fake-tool"),
+            which_in(&std::env::join_paths([rel.clone(), abs.clone()]).unwrap(), "glance-fake-tool"),
+            which_in(abs.as_os_str(), "missing-tool"),
+        );
+        let _ = std::fs::remove_dir_all(&rel);
+        assert_eq!(found, (None, None, Some(abs.join(&file)), None));
     }}

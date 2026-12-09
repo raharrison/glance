@@ -338,7 +338,8 @@ mod tests {
         assert_eq!(lower(s.session_file("c:/users/x/my project!")) == lower(f.clone()), cfg!(windows));
         assert_ne!(s.session_file("C:/Users/y/My Project!"), f);
         // drive roots and long names
-        assert!(s.session_file("C:/").file_name().unwrap().to_string_lossy().starts_with("root-"));
+        let drive = if cfg!(windows) { "C:/" } else { "/" };
+        assert!(s.session_file(drive).file_name().unwrap().to_string_lossy().starts_with("root-"));
         let long = s.session_file(&format!("C:/{}", "n".repeat(100)));
         assert!(long.file_name().unwrap().len() < 70);
     }

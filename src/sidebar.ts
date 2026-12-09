@@ -14,7 +14,7 @@ import { renderMain } from "./views";
 import { showMenu } from "./menu";
 import { UI } from "./icons";
 import { runCommand, shortcut } from "./commands";
-import { $, basename, winPath } from "./util";
+import { $, basename, nativePath } from "./util";
 
 export const tree = new FileTree(
   $("#tree"),
@@ -81,7 +81,7 @@ rootName.onclick = () => {
   showMenu(r.left, r.bottom + 2, [
     ...recentRoots().map((p) => ({
       label: basename(p) || p,
-      shortcut: winPath(p),
+      shortcut: nativePath(p),
       checked: !!app.root && pathKey(p) === pathKey(app.root),
       action: () => { if (!app.root || pathKey(p) !== pathKey(app.root)) openRecentRoot(p); },
     })),

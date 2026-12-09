@@ -12,7 +12,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
 
 export const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export const dirname = (p: string) => { const i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); };
-export const winPath = (p: string) => p.replace(/\//g, "\\");
+/** Windows: paths ignore letter case and are written with backslashes. */
+export const isWindows = /Windows/.test(navigator.userAgent);
+/** A path as the system writes it (for copying, other programs): backslashes on Windows. */
+export const nativePath = (p: string) => (isWindows ? p.replace(/\//g, "\\") : p);
 export const fmtSize = (n: number) =>
   n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 

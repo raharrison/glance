@@ -5,6 +5,7 @@ import type { Hunk } from "./gitgutter";
 import type { Commit } from "./git";
 import type { RichMemo } from "./rich";
 import type { Paging } from "./pager";
+import { isWindows } from "./util";
 
 /** Kinds of rendered views: markdown preview, JSON / YAML tree, CSV / TSV table */
 export type RichKind = "markdown" | "tree" | "table";
@@ -112,9 +113,12 @@ const rootPrefix = () => (app.root!.endsWith("/") ? app.root! : app.root + "/");
 
 export const joinRoot = (rel: string) => rootPrefix() + rel;
 
-/** True if `p` is inside the open folder (Windows paths: letter case does not matter). */
-export const inRoot = (p: string) =>
-  !!app.root && p.toLowerCase().startsWith(rootPrefix().toLowerCase());
+/** True if `p` is inside the open folder (on Windows letter case does not matter). */
+export const inRoot = (p: string) => {
+  if (!app.root) return false;
+  const pre = rootPrefix();
+  return isWindows ? p.toLowerCase().startsWith(pre.toLowerCase()) : p.startsWith(pre);
+};
 
 export const relPath = (p: string) => {
   if (!app.root) return p;

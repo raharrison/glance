@@ -12,7 +12,7 @@ import { available, getCommand, runCommand, shortcut } from "./commands";
 import { inRepo } from "./gitstatus";
 import { bookmarks, toggleBookmark } from "./bookmarks";
 import { lineOffset } from "./lineoffset";
-import { basename, copyText, dirname, winPath } from "./util";
+import { basename, copyText, dirname, nativePath } from "./util";
 
 /** A menu item that runs command `id` as it is, with its title (or `label`) and key; disabled when it can't run. */
 const cmd = (id: string, label = getCommand(id).title): Exclude<MenuItem, "sep"> =>
@@ -33,7 +33,7 @@ export function treeMenu(path: string, isDir: boolean, x: number, y: number) {
     { label: "Open in Terminal", action: () => openTerminal(dir) },
     { label: "Reveal in File Explorer", action: () => revealInExplorer(path) },
     "sep",
-    { label: "Copy Path", action: () => copyText(winPath(path), "path") },
+    { label: "Copy Path", action: () => copyText(nativePath(path), "path") },
     { label: "Copy Relative Path", action: () => copyText(relPath(path), "relative path") },
     { label: "Copy Name", action: () => copyText(basename(path), "name") },
   );
@@ -69,7 +69,7 @@ export function tabMenu(t: Tab, x: number, y: number) {
   if (t.preview) items.push({ label: "Keep Open", action: () => keepOpen(t) });
   items.push(t.pinned ? { label: "Unpin", action: () => setPinned(t, false) } : { label: "Pin", action: () => setPinned(t, true) }, "sep");
   items.push(
-    { label: "Copy Path", action: () => copyText(winPath(t.path), "path") },
+    { label: "Copy Path", action: () => copyText(nativePath(t.path), "path") },
     { label: "Copy Relative Path", action: () => copyText(relPath(t.path), "relative path") },
     "sep",
     { label: "Reveal in Explorer View", shortcut: t === app.active ? shortcut("file.revealInTree") : undefined, action: () => revealInTree(t.path) },

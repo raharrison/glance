@@ -25,7 +25,7 @@ import { showMenu } from "./menu";
 import { fileIcon, iconImg, UI } from "./icons";
 import { hasChanges, toggleDiff } from "./gitstatus";
 import { commitTitle, shortSha } from "./git";
-import { $, basename, el, fmtSize, winPath } from "./util";
+import { $, basename, el, fmtSize, nativePath } from "./util";
 
 const editorEl = $("#editor");
 const richEl = $("#rich-view");
@@ -287,8 +287,8 @@ function renderRecentRoots(max: number) {
   box.append(el("div", "recent-head", "Recent"));
   for (const r of roots) {
     const row = el("div", "recent-root");
-    row.title = winPath(r);
-    row.append(el("span", "recent-name", basename(r) || r), el("span", "recent-path", winPath(r)));
+    row.title = nativePath(r);
+    row.append(el("span", "recent-name", basename(r) || r), el("span", "recent-path", nativePath(r)));
     const x = el("span", "recent-remove");
     x.innerHTML = UI.close;
     x.title = "Remove from list";

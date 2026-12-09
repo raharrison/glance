@@ -4,7 +4,7 @@
 // - one session file per folder (see session.ts).
 // Everything is loaded once at startup, before the rest of the app runs, so reads are synchronous.
 import { invoke } from "@tauri-apps/api/core";
-import { serial, toast } from "./util";
+import { isWindows, serial, toast } from "./util";
 
 type Obj = Record<string, unknown>;
 type File = "settings" | "state";
@@ -16,7 +16,7 @@ const pending = new Set<File>();
 const queues: Record<File, ReturnType<typeof serial>> = { settings: serial(), state: serial() };
 
 /** Windows paths differ only in case for the same folder. */
-export const isWindows = /Windows/.test(navigator.userAgent);
+export { isWindows };
 export const pathKey = (p: string) => (isWindows ? p.toLowerCase() : p);
 
 type Loaded = { settings: Obj; state: Obj; warnings: string[] };

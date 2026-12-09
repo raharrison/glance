@@ -60,8 +60,10 @@ fn lock<T>(l: &Mutex<T>) -> MutexGuard<'_, T> {
     l.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// A path as the page names paths: forward slashes (on Linux and macOS a backslash is part of a name).
 pub fn norm(p: &Path) -> String {
-    p.to_string_lossy().replace('\\', "/")
+    let s = p.to_string_lossy();
+    if cfg!(windows) { s.replace('\\', "/") } else { s.into_owned() }
 }
 
 /// Absolute, forward-slash form of a folder path without a trailing slash
@@ -512,6 +514,16 @@ mod tests {
         assert_eq!(norm_root(Path::new(r"\\server\share\dir")), "//server/share/dir");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn roots_are_normalised() {
+        assert_eq!(norm_root(Path::new("/")), "/");
+        assert_eq!(norm_root(Path::new("/home/x/")), "/home/x");
+        // a backslash is part of a file name here
+        assert_eq!(norm(Path::new(r"/a/b\c")), r"/a/b\c");
+    }
+
+    #[cfg(windows)]
     #[test]
     fn the_folder_argument() {
         let args = |v: &[&str]| root_arg(v.iter().map(std::ffi::OsString::from));
@@ -522,6 +534,15 @@ mod tests {
         // a drive root from Explorer, its closing quote escaped
         assert_eq!(args(&["C:\""]), Some("C:/".into()));
         assert_eq!(args(&["D:"]), Some("D:/".into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_argument() {
+        let args = |v: &[&str]| root_arg(v.iter().map(std::ffi::OsString::from));
+        assert_eq!(args(&["/home/x/proj"]), Some("/home/x/proj".into()));
+        assert_eq!(args(&["--flag", "/srv"]), Some("/srv".into()));
+        assert_eq!(args(&[]), None);
     }
 
     #[test]
@@ -537,9 +558,9 @@ mod tests {
         let linked = std::os::unix::fs::symlink(dir.join("Real"), dir.join("link")).is_ok();
         let got: Vec<(String, bool)> = list_dir_blocking(&dir, true).into_iter().map(|e| (e.name, e.is_dir)).collect();
         let mut want = vec![("Real".to_string(), true), ("A.txt".into(), false), ("b.txt".into(), false)];
-        // creating symlinks on Windows needs developer mode or admin rights
+        // creating symlinks on Windows needs developer mode or admin rights; folders sort by name, any case
         if linked {
-            want.insert(1, ("link".into(), true));
+            want.insert(0, ("link".into(), true));
         }
         assert_eq!(got, want);
         let _ = std::fs::remove_dir_all(&dir);
@@ -624,7 +645,9 @@ mod file_tests {
 
     #[test]
     fn norm_uses_forward_slashes() {
-        assert_eq!(norm(Path::new(r"C:\a\b.txt")), "C:/a/b.txt");
+        if cfg!(windows) {
+            assert_eq!(norm(Path::new(r"C:\a\b.txt")), "C:/a/b.txt");
+        }
         assert_eq!(norm(Path::new("rel/x")), "rel/x");
     }
 }

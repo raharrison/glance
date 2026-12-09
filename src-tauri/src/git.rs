@@ -614,7 +614,15 @@ mod repo_tests {
     /// A script that leaves `marker` behind when run, and its path for git's config
     fn marker_script(d: &TempDir, name: &str) -> String {
         let marker = d.s(&format!("{name}.ran"));
-        d.write(&format!("{name}.sh"), format!("#!/bin/sh\necho ran > '{marker}'\ncat\n"));
+        let script = d.write(&format!("{name}.sh"), format!("#!/bin/sh\necho ran > '{marker}'\ncat\n"));
+        // git runs a hook only if it may (Windows has no such bit)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = script;
         d.s(&format!("{name}.sh"))
     }
 

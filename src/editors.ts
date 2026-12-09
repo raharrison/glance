@@ -5,7 +5,7 @@ import { app } from "./state";
 import { cursorPos, isShown } from "./editor";
 import { renderCrumbs } from "./views";
 import { setSetting, setting } from "./settings";
-import { toast, winPath } from "./util";
+import { toast, nativePath } from "./util";
 
 type EditorInfo = { id: string; name: string };
 
@@ -20,7 +20,7 @@ export function preferredEditor(): EditorInfo | undefined {
 /** Name of the editor Open in Editor uses, for menu labels. */
 export const editorName = () => preferredEditor()?.name ?? "Editor";
 
-export const revealInExplorer = (path: string) => revealItemInDir(winPath(path)).catch((e) => toast(String(e)));
+export const revealInExplorer = (path: string) => revealItemInDir(nativePath(path)).catch((e) => toast(String(e)));
 
 export const openTerminal = (dir: string) => invoke("open_terminal", { dir }).catch((e) => toast(String(e)));
 

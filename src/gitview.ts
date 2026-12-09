@@ -7,7 +7,7 @@ import { revealInTree } from "./sidebar";
 import { showMenu } from "./menu";
 import { fileIcon, folderIcon, iconImg } from "./icons";
 import { commitTitle, relTime, shortSha, type Commit } from "./git";
-import { $, basename, copyText, dirname, el, winPath } from "./util";
+import { $, basename, copyText, dirname, el, nativePath } from "./util";
 
 const panel = $("#view-git");
 const changesEl = $("#git-changes");
@@ -47,7 +47,7 @@ function changeMenu(path: string, x: number, y: number) {
     { label: "Open File", disabled: deleted, action: () => openFile(path, { pin: true }) },
     "sep",
     { label: "Reveal in Explorer View", disabled: deleted, action: () => revealInTree(path) },
-    { label: "Copy Path", action: () => copyText(winPath(path), "path") },
+    { label: "Copy Path", action: () => copyText(nativePath(path), "path") },
     { label: "Copy Relative Path", action: () => copyText(relPath(path), "relative path") },
   ]);
 }

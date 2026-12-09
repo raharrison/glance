@@ -1,8 +1,10 @@
 # Glance: notes for working on it
 
-Glance is a read-only folder viewer for Windows: Tauri 2 (Rust backend in `src-tauri/src`) and a TypeScript
-frontend (`src`) built with Vite, using CodeMirror 6. No framework: modules build DOM with `el()` / `$()`
-from `util.ts`. README.md describes every feature and lists what each file does.
+Glance is a read-only folder viewer, made for Windows and also built and tested on Linux (CI runs on Linux; the
+installer and File Explorer menu are Windows-only, everything else must keep working on Linux): Tauri 2 (Rust
+backend in `src-tauri/src`) and a TypeScript frontend (`src`) built with Vite, using CodeMirror 6. No
+framework: modules build DOM with `el()` / `$()` from `util.ts`. README.md describes every feature and lists
+what each file does.
 
 ## Commands
 
@@ -54,6 +56,9 @@ in the running app (see "Trying changes in the app"), as do visual changes.
 - Keep parsing logic in pure functions with unit tests next to it (see `git.rs`, `search.rs`, `defs.rs`).
   Tests that need files use `testutil::TempDir`; git tests build a repository in one.
 - Slow work runs in `spawn_blocking` or async commands, never on the main thread.
+- Platform differences go behind `cfg(windows)` / `cfg!(windows)` (backend) or `isWindows` / `nativePath`
+  (`util.ts`): paths ignore case and use backslashes only on Windows, and a backslash is part of a file name
+  elsewhere.
 
 ## Trying changes in the app
 

@@ -1,7 +1,7 @@
 # Glance
 
-**A fast, read-only viewer for code folders on Windows.** Open a folder and browse, search and read it, with
-nothing to set up and nothing to break.
+**A fast, read-only viewer for code folders.** Open a folder and browse, search and read it, with nothing to
+set up and nothing to break. Made for Windows; it also builds and runs on Linux.
 
 ![Glance showing a Rust file with the file tree, git change markers, inline blame, sticky scroll and the minimap](docs/screenshots/code.png)
 
@@ -231,7 +231,9 @@ keep all of them in another folder, e.g. for test runs.
 
 ## Building from source
 
-Needs Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for Windows.
+Needs Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (on Linux,
+WebKitGTK: see the packages in `.github/workflows/ci.yml`). The installer and the File Explorer menu are
+Windows-only; everything else works on Linux too.
 
     npm install
     npm run tauri dev          # run in development; the frontend reloads as you edit
@@ -239,6 +241,9 @@ Needs Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/pre
     npx tsc --noEmit           # type-check the frontend (and its tests)
     npm test                   # frontend tests (Vitest, jsdom)
     cd src-tauri && cargo test # backend tests (git tests need git installed)
+
+Every push runs the same checks on GitHub Actions (`.github/workflows/ci.yml`), on Linux:
+frontend type-check and build, frontend tests, clippy with warnings as errors, and the backend tests.
 
 The build leaves the installer in `src-tauri/target/release/bundle/nsis` and the bare exe in
 `src-tauri/target/release`. The installer's Explorer menu entries are added and removed by
