@@ -1,110 +1,207 @@
 # Glance
 
-A fast, read-only viewer for folders: code, markdown (with Mermaid diagrams and KaTeX maths), JSON / YAML, CSV,
-images, PDFs, binary files (hex), files of any size, search and git. Tauri 2 (Rust) + CodeMirror 6.
+A fast, read-only viewer for folders of code and everything else in them. Glance opens a folder and lets you
+browse, search and read it: code with highlighting, markdown with diagrams and maths, JSON / YAML trees, CSV
+tables, images, PDFs, audio, video, fonts, binary files as hex, and text files of any size. It knows git
+(changes, history, inline diff, blame) and remembers where you were in every folder.
 
-## Run
+It never edits files. Ctrl+E opens the current file at the cursor line in your editor.
+
+Windows, built with Tauri 2 (Rust) and CodeMirror 6.
+
+## Run, build, test
 
     npm install
-    npm run tauri dev                 # dev mode, hot-reloads the frontend
-    npm run tauri build               # release exe: src-tauri/target/release/glance.exe
+    npm run tauri dev          # dev mode; the frontend hot-reloads
+    npm run tauri build        # release exe: src-tauri/target/release/glance.exe
+    npx tsc --noEmit           # type-check the frontend
+    cd src-tauri && cargo test # backend unit tests (search, definitions, git parsing, pages)
 
-Open a folder directly:
+Open a folder:
 
     glance.exe C:\path\to\project
 
-Or use the Open button (Ctrl+O), or drop a folder onto the window. The last folder is reopened on start,
-with its open tabs, cursor and scroll positions and expanded folders. Recent folders are listed on the
-welcome screen and when you click the folder name at the top of the tree.
+or use Open Folder (Ctrl+O), or drop a folder onto the window (dropping a file opens it in a tab). With no
+folder given, the last one opens again with its tabs, cursor and scroll positions, expanded folders and
+bookmarks.
 
-## Settings and saved state
+## Browsing
 
-Stored as JSON files (written by `src-tauri/src/store.rs`):
+- **File tree**: respects .gitignore (the eye button shows ignored files), file-type icons, git status colours
+  and badges, arrow keys / Enter / Space / Home / End and type-to-jump. Follows the active file (Alt+L reveals
+  it). Right-click for Find in Folder, Open in Terminal, Reveal in File Explorer and copy path / name.
+- **Tabs**: a single click opens a file in a preview tab (italic) that the next one replaces; double-click a
+  file or tab to keep it. Middle-click a file in the tree to open it in its own tab. Drag tabs to reorder
+  them (Escape cancels); middle-click a tab to close it. Preview tabs can be turned off (`tabs.preview`, or the
+  tab bar's right-click menu).
+- **Pinned tabs**: pin a tab from its right-click menu or the command palette. Pinned tabs stay at the left,
+  show a pin instead of the close button (click it to unpin), and are left open by middle-click and by
+  Close Others / Close to the Right / Close All.
+- **Sessions**: each folder remembers its open and pinned tabs, cursor and scroll positions, expanded
+  folders, recently opened files and bookmarks. Restored tabs read their files only when first shown.
+- **Back / forward** (Alt+Left / Alt+Right, mouse buttons 4 / 5) across files, line jumps and symbol picks.
+  Ctrl+Shift+T reopens closed tabs where they were.
+- **Recent folders** on the welcome screen and in a menu on the folder name above the tree.
+- **Live reload**: files changed on disk reload in place (cursor, scroll and the find widget stay); the tree,
+  file index and git status follow.
 
-- `%APPDATA%\local.glance.viewer\settings.json`: preferences, only the ones changed from their default,
-  e.g. `{ "tabs.preview": false }`. Every setting is declared in `src/settings.ts`.
-- `%LOCALAPPDATA%\local.glance.viewer\state.json`: recent folders, sidebar width, recently used commands.
-- `%LOCALAPPDATA%\local.glance.viewer\sessions\<folder>-<hash>.json`: per folder: open tabs, cursor and
-  scroll positions, expanded folders, recently opened files.
+## Finding things
 
-Set `GLANCE_DATA_DIR` to keep all of them in another folder (for test runs).
-A file that is not valid JSON is moved aside to `*.json.bad` and reported (at startup).
+- **Go to file** (Ctrl+P): fuzzy, recently opened files first. `name:42` jumps to line 42; `src/ta` matches
+  folder and file name parts in order. Type `@` for symbols in the file, `>` for commands.
+- **Command palette** (Ctrl+Shift+P / F1): every command with its key, recently used first.
+- **Search in files** (Ctrl+Shift+F): the ripgrep engine, streaming results, match case / whole word / regex.
+  The second box filters files (`*.rs, src/**, !tests/`; `!` leaves out). The eye searches ignored files
+  too, the context button shows lines around each result, Alt+Up / Alt+Down or the history button bring back
+  earlier searches. F4 / Shift+F4 step through results. Uses the selection if there is one. Right-click a
+  folder in the tree to search only inside it.
+- **Find in file** (Ctrl+F) and **go to line** (Ctrl+G).
+- **Outline**: the symbols of the active file in the sidebar (headings for markdown), following the cursor.
+  Ctrl+Shift+O picks one.
+- **Go to definition** (F12, Ctrl+click, or the editor's right-click menu): finds lines that define the name
+  across the folder by text, with no language server. The file's own definition wins unless it imports
+  the name; several matches open a picker. Holding Ctrl underlines names under the pointer.
+- **Bookmarks**: Ctrl+F2 (or a click left of the line numbers, or the editor's right-click menu) marks a
+  line. F2 / Shift+F2 go to the next / previous bookmark across files. Bookmarks are listed under the file
+  tree, grouped by file with each line's text; right-click or the x on a row removes them.
 
-settings.json can be edited while the app runs (Ctrl+Shift+P, "Open Settings File"): changes apply when the
-file is saved, and values that are not valid are listed. While the file is not valid JSON the app keeps its
-current settings and does not write to it.
+## Viewers
+
+| File | How it shows |
+|---|---|
+| Code and text | CodeMirror with highlighting for every language it knows, folding, bracket matching, indent guides, sticky scroll (the enclosing functions and sections stay pinned at the top), minimap, optional whitespace and word wrap. UTF-8 and UTF-16 (with a byte order mark); lossy decoding is shown in the status bar |
+| Markdown | Rendered preview with local images, relative links, highlighted code blocks, Mermaid diagrams and KaTeX maths (both loaded only when a document uses them). Preview and source keep the same place when you switch (Ctrl+Shift+V); the outline follows the preview |
+| JSON, JSONC, YAML | Source, or a collapsible tree (arrow keys; Enter or double-click shows a node in the source; the bar copies a node's path) |
+| CSV, TSV | A table: click a header to sort, double-click a row to see it in the source; only the rows in view are drawn |
+| Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, SVG) | Mouse wheel zooms around the pointer, drag pans, double-click switches between fit and 1:1; keys 0 / 1 / + / -. SVG files can show their source |
+| PDF | The webview's own PDF viewer |
+| Audio (MP3, WAV, OGG, Opus, FLAC, M4A, AAC) and video (MP4, M4V, WebM, OGV, MOV) | The webview's player, streamed from disk (any size), with loop and speed controls and the length and size of the file. Switching tabs and back resumes where it was |
+| Fonts (TTF, OTF, WOFF, WOFF2) | Sample text at sizes from 12 to 96 px (type your own), a grid of letters, digits, punctuation and accented characters, and for TTF / OTF the family, style, version, designer and glyph count |
+| Binary files | Hex view of any size (offset, bytes, text), read a chunk at a time as you scroll; Go to offset; "Open as text" |
+| Text over 50 MB | Shown in pages of about 2 MB cut at line breaks, numbered as in the whole file. Alt+PageUp / Alt+PageDown change page; go to line, search results, bookmarks, back / forward and sessions move between pages |
+
+**Follow mode** (tail -f): keeps the end of a growing file in view, checking it every second, so it also
+works in ignored folders. Turn it on from the command palette or the Follow button on .log files. Any file
+whose end is in view stays at its end when it grows.
+
+## Git
+
+- File tree and tabs show each file's status; the status bar shows the branch.
+- The gutter marks added, modified and deleted lines against HEAD. Alt+F5 / Shift+Alt+F5 go to the next /
+  previous change.
+- The diff button in the breadcrumb bar (or the editor menu) shows a working file's changes against HEAD
+  inline: deleted lines in place, changed text highlighted.
+- **Git view** (Ctrl+Shift+G): the changed files of the folder (click one to see its changes; a deleted file
+  opens as it was in HEAD) and the commits of the active file, renames included (click one to open the file
+  as it was in that commit, showing what the commit changed). Versions from git open as read-only tabs with
+  the short hash on the tab.
+- **Inline blame**: who last changed the cursor line, when, and the commit message, at the end of the line.
+  Click it to open that commit's version. Setting `git.blame`.
 
 ## Keys
 
 | Key | Action |
 |---|---|
-| Ctrl+P | Go to file (fuzzy, recently opened files first). `name:42` jumps to line 42; `src/ta` matches folder and file name parts in order |
-| Ctrl+, | Settings (or "Open Settings File (JSON)" in the command palette to edit settings.json) |
-| Ctrl+Shift+P / F1 | Command palette: every command with its key, recently used first (or type `>` in Ctrl+P) |
-| Alt+Left / Alt+Right | Go back / forward (also mouse buttons 4 / 5) |
+| Ctrl+P | Go to file (`:line`, `@` symbols, `>` commands) |
+| Ctrl+Shift+P / F1 | Command palette |
+| Ctrl+O | Open folder |
+| Ctrl+, | Settings |
+| Alt+Left / Alt+Right | Back / forward (also mouse buttons 4 / 5) |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+W | Close tab |
 | Ctrl+Shift+T | Reopen closed tab |
-| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
-| Ctrl+Shift+F | Search in files (ripgrep engine). Uses the selection if any. The second box filters files (`*.rs, src/**, !tests/`; `!` leaves out); the eye searches ignored files too |
-| Alt+Up / Alt+Down | In the search box: older / newer searches (also the history button) |
-| Ctrl+Shift+E | File tree |
-| Ctrl+F / Ctrl+G | Find in file / go to line |
-| Ctrl+mouse wheel | Scroll faster (5x, setting `editor.fastScrollSensitivity`), anywhere |
-| Alt+PageUp / Alt+PageDown | Previous / next page of a large file |
-| Ctrl+W, Ctrl+Tab | Close tab, cycle tabs |
-| Ctrl+B | Toggle sidebar |
+| Ctrl+Shift+F | Search in files |
 | F4 / Shift+F4 | Next / previous search result |
+| Alt+Up / Alt+Down | In the search box: older / newer searches |
+| Ctrl+F / Ctrl+G | Find in file / go to line |
+| Ctrl+Shift+O | Go to symbol in file |
+| F12 / Ctrl+click | Go to definition |
+| Ctrl+F2 | Toggle bookmark |
+| F2 / Shift+F2 | Next / previous bookmark |
+| Alt+F5 / Shift+Alt+F5 | Next / previous change against HEAD |
+| Alt+PageUp / Alt+PageDown | Previous / next page of a large file |
 | Ctrl+Shift+V | Rendered view / source (markdown, JSON / YAML tree, CSV table) |
-| Alt+L | Reveal active file in tree |
-| Ctrl+Shift+O | Go to symbol in file (or type `@` in Ctrl+P) |
-| F12 / Ctrl+click | Go to definition: finds lines that define the name across the folder (no language server) |
-| Ctrl+E | Open current file at the cursor line in your editor |
-| Shift+Alt+C | Copy path of the current file |
+| Ctrl+Shift+E | File tree |
+| Ctrl+Shift+G | Git view |
+| Ctrl+B | Toggle sidebar |
+| Alt+L | Reveal active file in the tree |
 | Alt+Z | Toggle word wrap |
-| Ctrl+Shift+G | Git view: changed files and the history of the active file |
-| Alt+F5 / Shift+Alt+F5 | Next / previous change (against HEAD) |
+| Ctrl+E | Open the file at the cursor line in your editor |
+| Shift+Alt+C | Copy path of the current file |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset |
+| Ctrl+mouse wheel | Scroll faster, anywhere (`editor.fastScrollSensitivity`) |
 
-Single-click opens a file in a preview tab (italic) that gets replaced by the next one.
-Double-click a file or tab to keep it open, or middle-click a file in the tree to open it in a tab of its own.
-Drag tabs to reorder them (Escape cancels); middle-click a tab to close it. Turn preview tabs off from the right-click menu of a tab or the tab bar.
+Commands without a key (pin / unpin tab, remove bookmarks, toggle line numbers, colour theme, startup
+timings and more) are in the command palette.
 
-The tree supports arrow keys, Enter, Space, Home/End and type-to-jump.
-Markdown files open in a rendered preview (local images, relative links, highlighted code blocks); toggle to source in the top-right.
-JSON, JSONC and YAML files can show as a collapsible tree (arrow keys, Enter or double-click shows the node in the source,
-the bar copies a node's path); they open as source unless the "Open JSON and YAML files in" setting says Tree.
-CSV and TSV files open as a table: click a header to sort, double-click a row to see it in the source.
-Switching a markdown file between preview and source keeps the same place; the outline follows the preview.
+## Settings
 
-Images: mouse wheel zooms around the pointer, drag to pan, double-click switches between fit and 1:1.
-PDFs open in the webview's own viewer. Binary files open as hex (offset, bytes, text; "Go to offset",
-arrow keys); files over 50 MB are shown a page (about 2 MB) at a time, numbered as in the whole file.
-Follow (tail -f, in the command palette or the button on .log files) keeps the end of a growing file in view;
-a file whose end is in view stays at its end when it changes anyway.
+Ctrl+, opens a settings panel built from the schema (sections, filter, reset). "Open Settings File (JSON)"
+in the command palette opens settings.json in your editor; edits apply when the file is saved, values that
+are not valid are listed, and while the file is not valid JSON the app keeps its current settings and does
+not write to it.
 
-The editor pins the first lines of the functions, classes and sections you are scrolled into at the top
-(sticky scroll) and shows a minimap; both can be turned off in Settings.
+| Setting | Default | |
+|---|---|---|
+| `ui.theme` | `one-dark` | Colour theme: One Dark, One Light, Dimmed, Midnight |
+| `ui.fontFamily` | Segoe UI | Font outside the editor |
+| `window.customTitleBar` | on | Title bar in the theme's colours; off for the Windows one |
+| `window.zoom` | 1 | Zoom of the whole window |
+| `editor.fontFamily` | Cascadia Code, JetBrains Mono or Consolas | Editor font |
+| `editor.fontSize` / `editor.lineHeight` / `editor.tabSize` | 13 / 1.6 / 4 | |
+| `editor.wordWrap` / `editor.lineNumbers` / `editor.indentGuides` / `editor.renderWhitespace` | off / on / on / off | |
+| `editor.stickyScroll` / `editor.stickyScrollMaxLines` | on / 5 | |
+| `editor.minimap` | on | |
+| `editor.fastScrollSensitivity` | 5 | Ctrl+wheel speed |
+| `tabs.preview` | on | Preview tabs |
+| `markdown.defaultView` / `tree.defaultView` / `table.defaultView` | preview / source / preview | How markdown, JSON / YAML and CSV files open |
+| `search.contextLines` | 2 | Lines around each search result |
+| `git.blame` | on | Inline blame |
+| `external.editor` | first found | Editor for Ctrl+E: VS Code, Cursor, Windsurf, Zed, Sublime Text or Notepad++ |
 
-Git: the Git view lists changed files (click one to see its changes against HEAD inline) and the commits of
-the active file (click one to open the file as it was then, with what that commit changed). The diff button
-in the breadcrumb bar shows or hides a working file's changes. Inline blame shows who last changed the
-cursor line; click it to open that commit's version. Turn blame off with the `git.blame` setting.
+## Saved files
 
-File icons: [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).
+Written by `src-tauri/src/store.rs`, each atomically:
+
+- `%APPDATA%\local.glance.viewer\settings.json`: preferences, only the ones changed from their default.
+- `%LOCALAPPDATA%\local.glance.viewer\state.json`: recent folders, sidebar width, recently used commands,
+  search history.
+- `%LOCALAPPDATA%\local.glance.viewer\sessions\<folder>-<hash>.json`: per folder: tabs (pinned and preview
+  flags, cursor and scroll), expanded folders, recently opened files, bookmarks. A folder that drops off the
+  recent list (10) forgets its session.
+
+A file that is not valid JSON is moved aside to `*.json.bad` and reported at startup. Set `GLANCE_DATA_DIR` to
+keep all of them in another folder, e.g. for test runs.
 
 ## Layout
 
-- `src-tauri/src/lib.rs`: backend. Tree listing, file index, file reading. `search.rs`: fuzzy find (nucleo) and
-  content search (grep crates, file filters, context lines), with unit tests (`cargo test`).
-  `watch.rs` (live reload), `git.rs` (status, diff hunks, file versions, log, blame), `external.rs` (editors, terminal),
-  `store.rs` (settings, state and session files; saving before the window closes).
-- `src/app.ts`: live reload events, drag and drop, boot. `src/commands.ts` (command registry, key dispatch),
-  `src/actions.ts` (every command and its keys).
-- `src/state.ts`: shared state (`app`) and the `Tab` type. `src/editor.ts`: the CodeMirror view.
-- `src/tabs.ts` (open / load / reload / close), `src/views.ts` (content area, breadcrumbs, status bar).
-- `src/sidebar.ts` + `src/tree.ts` (file tree), `src/search.ts`, `src/outlineview.ts`, `src/palette.ts`.
-- `src/main.ts` loads settings and state (`src/store.ts`), then starts the app (`src/app.ts`).
-- `src/settings.ts` (preferences schema and access), `src/settingsview.ts` (settings panel), `src/titlebar.ts` (custom title bar), `src/theme.ts` (colour themes: CSS variables in style.css, code token classes), `src/session.ts` (back/forward, closed tabs, recent files
-  and folders, saved sessions), `src/zoom.ts`.
-- `src/project.ts` (open folder), `src/editors.ts`, `src/contextmenus.ts`.
-- Git: `src/gitstatus.ts` (status, inline diff, blame fetching, change navigation), `src/gitview.ts` (side view),
-  `src/gitblame.ts` (blame decoration), `src/gitgutter.ts`, `src/git.ts` (commit type, helpers).
-- `src/markdown.ts`, `src/find.ts`, `src/outline.ts`, `src/gitgutter.ts`, `src/indentguides.ts`, `src/menu.ts`, `src/icons.ts`, `src/style.css`.
+Backend (`src-tauri/src`):
+
+- `lib.rs`: commands, folder listing, file index, file reading (which viewer a file gets), app setup.
+- `search.rs`: fuzzy file find (nucleo) and content search (grep crates, file filters, context lines).
+- `defs.rs`: go to definition by text. `pages.rs`: page index and byte ranges of large files, hex reads.
+- `git.rs`: status, diff hunks, file versions, log and blame. `watch.rs`: file watcher (live reload).
+- `store.rs`: settings, state and session files; live settings.json; saving before the window closes.
+- `external.rs`: finding editors, opening them, the terminal and File Explorer. `startup.rs`: startup timings.
+
+Frontend (`src`):
+
+- Start: `main.ts` loads settings and state (`store.ts`), then `app.ts` (global keys, live reload, drag and
+  drop, boot).
+- State and commands: `state.ts` (`app` and the `Tab` type), `commands.ts` (registry and key dispatch),
+  `actions.ts` (every command and its keys), `settings.ts` (schema and access), `session.ts` (back / forward,
+  closed tabs, recent files and folders, saved sessions).
+- Tabs and content: `tabs.ts` (open, load, reload, close, pin, drag), `views.ts` (content area, breadcrumbs,
+  status bar, welcome screen), `editor.ts` (the single CodeMirror view; each text tab owns an EditorState).
+- Sidebar: `sidebar.ts`, `tree.ts` (virtualised file tree), `search.ts`, `outline.ts` + `outlineview.ts`,
+  `gitview.ts`, `bookmarks.ts`.
+- Viewers: `markdown.ts`, `rich.ts` (rendered view kinds), `datatree.ts` (JSON / YAML), `table.ts` (CSV),
+  `imageview.ts`, `mediaview.ts`, `fontview.ts`, `hexview.ts`, `pager.ts` (large files), `follow.ts`.
+- Editor extensions: `find.ts` (find widget, jump and result highlights), `indentguides.ts`, `sticky.ts`,
+  `gitgutter.ts`, `bookmarkgutter.ts`, `gitblame.ts`, `deflink.ts` (Ctrl+hover links), `lineoffset.ts`
+  (line numbers of a page), `fastscroll.ts`.
+- Git: `gitstatus.ts` (status, inline diff, blame fetching, change navigation), `git.ts` (commit helpers).
+- Other: `palette.ts`, `definition.ts`, `contextmenus.ts`, `menu.ts`, `settingsview.ts`, `theme.ts`,
+  `titlebar.ts`, `project.ts`, `editors.ts`, `icons.ts`, `zoom.ts`, `startup.ts`, `util.ts`, `style.css`.
+
+File icons: [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).

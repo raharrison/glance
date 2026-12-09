@@ -2,19 +2,17 @@
 
 ## Tabs and windows
 
-- [ ] Pin tabs
 - [ ] Multiple projects: project switcher / tabs for several roots, or one window per folder
 - [ ] Split view: two files side by side (and diff two files)
-
-## Navigation
-
-- [ ] Bookmarks (toggle with `Ctrl+F2`, list in sidebar)
 
 ## Known limits (follow-ups)
 
 - [ ] Large files (over 50 MB, paged): find in file (`Ctrl+F`) only searches the shown page (project search covers
   the whole file); git markers and blame are off (git's line numbers are the whole file's)
 - [ ] Markdown / CSV / JSON files over 50 MB: the rendered view only shows the current page
+- [ ] Audio / video: only formats WebView2 plays (no MKV, AVI or HEVC); others show "Could not play this file"
+- [ ] Bookmarks stay on their line numbers when a file changes on disk (they don't follow the text)
+- [ ] A pinned tab reopened with `Ctrl+Shift+T` comes back unpinned
 - [ ] KaTeX is held at 0.18 to share Mermaid's copy (one bundle instead of two); move up when Mermaid does
 
 ## Release (last)
@@ -29,6 +27,13 @@
 
 ## Done
 
+- [x] Audio and video (the webview's player, streamed from disk, loop / speed, resumes where it was) and fonts
+  (sample text at several sizes, character grid, names and glyph count from the font's tables)
+- [x] README rewritten (every feature, keys, settings, saved files, layout); CLAUDE.md for working on the code
+- [x] Pinned tabs: kept at the left, pin button unpins, left open by Close Others / All / to the Right and
+  middle-click, saved in the session
+- [x] Bookmarks: `Ctrl+F2` or a click in the gutter, `F2` / `Shift+F2` across files, listed under the file tree,
+  saved per folder
 - [x] Viewers: image zoom / pan / fit / 1:1, PDF (WebView2's viewer), hex view for binary files of any size,
   files over 50 MB paged (2 MB pages, whole-file line numbers, go to line / search results across pages)
 - [x] Markdown: Mermaid diagrams and KaTeX maths (loaded only when used), preview and source keep the same
