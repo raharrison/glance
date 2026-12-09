@@ -13,7 +13,7 @@ Windows, built with Tauri 2 (Rust) and CodeMirror 6.
 
     npm install
     npm run tauri dev          # dev mode; the frontend hot-reloads
-    npm run tauri build        # release exe: src-tauri/target/release/glance.exe
+    npm run tauri build        # release exe and installer (see Installing)
     npx tsc --noEmit           # type-check the frontend (and its tests)
     npm test                   # frontend tests (Vitest, jsdom)
     cd src-tauri && cargo test # backend tests (every module; git tests need git installed)
@@ -23,6 +23,15 @@ sanitising, settings, keys...), `tests/app` for the whole frontend booted in jsd
 (`tests/backend.ts`, an in-memory folder answering the app's commands): tabs, sessions, viewers, live reload,
 paging, search, bookmarks and the palette. Backend tests sit next to the code they test; the ones that need
 files or a git repository make them in a temporary folder (`testutil.rs`).
+
+## Installing
+
+`npm run tauri build` makes `src-tauri/target/release/bundle/nsis/Glance_<version>_x64-setup.exe`, an
+installer for the current user (no administrator rights needed). It installs Glance under
+`%LOCALAPPDATA%\Glance`, adds it to the Start menu and to Installed apps, installs WebView2 if Windows lacks
+it, and adds **Open with Glance** to File Explorer's right-click menu on folders, on the background of an open
+folder and on drives (on Windows 11 under "Show more options"). Uninstalling removes the menu entries too;
+the installer's hooks are in `src-tauri/windows/hooks.nsh`. The bare exe is in `src-tauri/target/release`.
 
 Open a folder:
 

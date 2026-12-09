@@ -17,8 +17,10 @@
 
 ## Release (last)
 
-- [ ] Installer (MSI / NSIS via `tauri build` bundling) and auto-update
-- [ ] "Open with Glance" in the Explorer right-click menu (registry entries, added by the installer)
+- [ ] Auto-update (Tauri updater: needs a signing key and somewhere to publish releases)
+- [ ] Code signing of the installer and exe (unsigned: SmartScreen warns on first run)
+- [ ] "Open with Glance" in Windows 11's top-level menu (needs a packaged app with an IExplorerCommand;
+  the classic entry is under "Show more options")
 
 ## Decided against
 
@@ -27,6 +29,8 @@
 
 ## Done
 
+- [x] Installer: per-user NSIS setup from `tauri build` (Start menu, Installed apps, WebView2 if missing) with
+  "Open with Glance" in File Explorer's menu on folders, folder backgrounds and drives, removed on uninstall
 - [x] Test suites: frontend tests with Vitest (unit tests of parsers, sanitising, settings, keys; app tests
   booting the whole frontend against a fake backend: tabs, sessions, viewers, live reload, paging, search,
   bookmarks, palette); backend tests for every module, git against real repositories (hooks and filters

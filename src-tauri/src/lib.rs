@@ -96,10 +96,18 @@ fn walker(root: &Path, show_ignored: bool) -> WalkBuilder {
 #[tauri::command]
 fn initial_root() -> Option<String> {
     // args_os: `args()` panics on arguments that are not valid Unicode
-    std::env::args_os()
-        .skip(1)
-        .map(|a| a.to_string_lossy().into_owned())
-        .find(|a| !a.starts_with('-'))
+    root_arg(std::env::args_os().skip(1))
+}
+
+/// The folder among the command line arguments (the first that is not an option).
+fn root_arg(args: impl Iterator<Item = std::ffi::OsString>) -> Option<String> {
+    args.map(|a| a.to_string_lossy().into_owned())
+        .find(|a| !a.starts_with('-') && !a.is_empty())
+        // Explorer's "Open with Glance" on a drive passes "C:\" in quotes, and the backslash before
+        // the closing quote escapes it: the argument arrives as `C:"`
+        .map(|a| a.trim_end_matches('"').to_string())
+        // a bare "C:" would mean the current folder of drive C, not its root
+        .map(|a| if a.len() == 2 && a.ends_with(':') { format!("{a}/") } else { a })
         .map(|a| norm(Path::new(&a)))
 }
 
@@ -502,6 +510,18 @@ mod tests {
         assert_eq!(norm_root(Path::new(r"C:\Users\x\")), "C:/Users/x");
         assert_eq!(norm_root(Path::new("C:/a/b")), "C:/a/b");
         assert_eq!(norm_root(Path::new(r"\\server\share\dir")), "//server/share/dir");
+    }
+
+    #[test]
+    fn the_folder_argument() {
+        let args = |v: &[&str]| root_arg(v.iter().map(std::ffi::OsString::from));
+        assert_eq!(args(&[r"C:\Users\x\proj"]), Some("C:/Users/x/proj".into()));
+        assert_eq!(args(&["--flag", r"D:\work"]), Some("D:/work".into()));
+        assert_eq!(args(&[]), None);
+        assert_eq!(args(&["-x", ""]), None);
+        // a drive root from Explorer, its closing quote escaped
+        assert_eq!(args(&["C:\""]), Some("C:/".into()));
+        assert_eq!(args(&["D:"]), Some("D:/".into()));
     }
 
     #[test]
