@@ -3,7 +3,8 @@ import { openSearchPanel, gotoLine } from "@codemirror/search";
 import { command } from "./commands";
 import { app, relPath } from "./state";
 import { isShown, view } from "./editor";
-import { closeTab, closeTabs, cycleTab, keepOpen, showPage } from "./tabs";
+import { closeTab, closeTabs, cycleTab, keepOpen, setPinned, showPage, unpinned } from "./tabs";
+import { bookmarks, clearAllBookmarks, clearFileBookmarks, fileHasBookmarks, gotoBookmark, revealBookmarks, toggleBookmark } from "./bookmarks";
 import { setRichMode, toggleWrap } from "./views";
 import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
 import { focusSearch, nextResult } from "./search";
@@ -88,11 +89,18 @@ command({ id: "folder.openTerminal", category: "File", title: "Open Folder in Te
 // ------------------------------------------------------------------ tabs
 
 command({ id: "tabs.close", category: "Tabs", title: "Close Tab", keys: ["Ctrl+W"], when: hasTab, run: () => closeTab(app.active!) });
+// pinned tabs are left open by these
+const otherTabs = () => unpinned(app.tabs.filter((t) => t !== app.active));
 command({
-  id: "tabs.closeOthers", category: "Tabs", title: "Close Other Tabs", when: () => !!app.active && app.tabs.length > 1,
-  run: () => closeTabs(app.tabs.filter((t) => t !== app.active)),
+  id: "tabs.closeOthers", category: "Tabs", title: "Close Other Tabs", when: () => !!app.active && otherTabs().length > 0,
+  run: () => closeTabs(otherTabs()),
 });
-command({ id: "tabs.closeAll", category: "Tabs", title: "Close All Tabs", when: () => app.tabs.length > 0, run: () => closeTabs(app.tabs) });
+command({
+  id: "tabs.closeAll", category: "Tabs", title: "Close All Tabs", when: () => unpinned(app.tabs).length > 0,
+  run: () => closeTabs(unpinned(app.tabs)),
+});
+command({ id: "tabs.pin", category: "Tabs", title: "Pin Tab", when: () => !!app.active && !app.active.pinned, run: () => setPinned(app.active!, true) });
+command({ id: "tabs.unpin", category: "Tabs", title: "Unpin Tab", when: () => !!app.active?.pinned, run: () => setPinned(app.active!, false) });
 command({ id: "tabs.reopenClosed", category: "Tabs", title: "Reopen Closed Tab", keys: ["Ctrl+Shift+T"], run: () => reopenClosed() });
 command({ id: "tabs.next", category: "Tabs", title: "Next Tab", keys: ["Ctrl+Tab"], run: () => cycleTab(1) });
 command({ id: "tabs.previous", category: "Tabs", title: "Previous Tab", keys: ["Ctrl+Shift+Tab"], run: () => cycleTab(-1) });
@@ -104,6 +112,25 @@ command({
   id: "tabs.togglePreview", category: "Tabs", title: "Toggle Preview Tabs",
   run: () => setSetting("tabs.preview", !setting("tabs.preview")),
 });
+
+// ------------------------------------------------------------------ bookmarks
+
+const hasBookmarks = () => bookmarks().length > 0;
+command({
+  id: "bookmarks.toggle", category: "Bookmarks", title: "Toggle Bookmark", keys: ["Ctrl+F2"],
+  when: () => editorShown() && !app.active!.rev, run: () => toggleBookmark(),
+});
+command({ id: "bookmarks.next", category: "Bookmarks", title: "Next Bookmark", keys: ["F2"], when: hasBookmarks, run: () => gotoBookmark(1) });
+command({ id: "bookmarks.previous", category: "Bookmarks", title: "Previous Bookmark", keys: ["Shift+F2"], when: hasBookmarks, run: () => gotoBookmark(-1) });
+command({
+  id: "bookmarks.show", category: "Bookmarks", title: "Show Bookmarks", when: hasBookmarks,
+  run: () => { showSideView("files"); revealBookmarks(); },
+});
+command({
+  id: "bookmarks.clearFile", category: "Bookmarks", title: "Remove Bookmarks in File",
+  when: () => !!app.active && fileHasBookmarks(app.active.path), run: () => clearFileBookmarks(app.active!.path),
+});
+command({ id: "bookmarks.clearAll", category: "Bookmarks", title: "Remove All Bookmarks", when: hasBookmarks, run: () => clearAllBookmarks() });
 
 // ------------------------------------------------------------------ find and search
 

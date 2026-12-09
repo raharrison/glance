@@ -19,10 +19,12 @@ import { tree } from "./sidebar";
 import { tabBarMenu, tabMenu } from "./contextmenus";
 import { fileIcon, iconImg, UI } from "./icons";
 import { noteClosed, recordNav, scheduleSave, touchRecent } from "./session";
+import { renderBookmarks, syncTab } from "./bookmarks";
 import { onSetting, setting } from "./settings";
 import { $, basename, dirname, el } from "./util";
 
 export type OpenOpts = {
+  /** Keep the tab open (not a preview tab); this is not pinning (Tab.pinned) */
   pin?: boolean; line?: number; c0?: number; c1?: number; focus?: boolean; anchor?: string;
   /** Don't add the place we leave to the back/forward history (used by back/forward itself) */
   noHistory?: boolean;
@@ -97,7 +99,10 @@ async function loadTab(tab: Tab): Promise<boolean> {
     // the changes of a commit only show in the source
     tab.rich = { kind, mode: base != null ? "source" : setting(MODE_SETTING[kind]), scroll: 0 };
   }
-  if (state) updateTabGit(tab);
+  if (state) {
+    updateTabGit(tab);
+    syncTab(tab);
+  }
   return true;
 }
 
@@ -246,8 +251,11 @@ function startLoad(t: Tab) {
 }
 
 /** A tab for `loc` that reads its file only when it is first shown. */
-export const lazyTab = (loc: Loc, preview: boolean): Tab =>
-  ({ path: loc.path, name: basename(loc.path), preview, loadSeq: 0, version: 0, restore: loc });
+export const lazyTab = (loc: Loc, preview: boolean, pinned = false): Tab =>
+  ({ path: loc.path, name: basename(loc.path), preview: preview && !pinned, pinned, loadSeq: 0, version: 0, restore: loc });
+
+/** How many tabs are pinned (they come first). */
+const pinnedCount = () => app.tabs.filter((t) => t.pinned).length;
 
 let openSeq = 0;
 
@@ -258,9 +266,9 @@ function newTab(path: string, pin: boolean | undefined, rev?: Commit): Tab {
   if (pi >= 0 && tab.preview) {
     app.tabs[pi] = tab; // the new preview tab replaces the old one
   } else {
-    // the active tab may already be gone (a replaced preview tab): then append
+    // the active tab may already be gone (a replaced preview tab): then append; never among the pinned tabs
     const ai = app.active ? app.tabs.indexOf(app.active) : -1;
-    app.tabs.splice(ai >= 0 ? ai + 1 : app.tabs.length, 0, tab);
+    app.tabs.splice(Math.max(ai >= 0 ? ai + 1 : app.tabs.length, pinnedCount()), 0, tab);
   }
   startLoad(tab);
   return tab;
@@ -340,6 +348,7 @@ export function activate(tab: Tab | null, restore = true, history = true) {
   updateStatus();
   renderOutline();
   renderGitView();
+  renderBookmarks();
   ensureBlame(tab);
   scheduleSave();
 }
@@ -400,6 +409,22 @@ export function keepOpen(t: Tab) {
   renderTabs();
   scheduleSave();
 }
+
+/** Pin (or unpin) a tab: pinned tabs sit at the left, in the order they were pinned; an unpinned tab
+ *  goes to just after them. */
+export function setPinned(t: Tab, on: boolean) {
+  if (!!t.pinned === on || !app.tabs.includes(t)) return;
+  app.tabs.splice(app.tabs.indexOf(t), 1);
+  const at = pinnedCount();
+  t.pinned = on;
+  if (on) t.preview = false;
+  app.tabs.splice(at, 0, t);
+  renderTabs();
+  scheduleSave();
+}
+
+/** The tabs "Close Others / All / to the Right" close: not the pinned ones. */
+export const unpinned = (list: Tab[]) => list.filter((t) => !t.pinned);
 
 // the tab bar is rebuilt on every click, so double-clicks are detected by timing
 let lastTabClick: { tab: Tab | null; time: number } = { tab: null, time: 0 };
@@ -469,7 +494,10 @@ function endDrag(e: Event) {
   const from = app.tabs.indexOf(d.tab);
   if (e.type !== "pointerup" || from < 0) return; // cancelled, or the tab closed meanwhile
   // the index counts the dragged tab itself: dropping it next to itself changes nothing
-  const to = d.to > from ? d.to - 1 : d.to;
+  let to = d.to > from ? d.to - 1 : d.to;
+  // pinned tabs stay among the pinned ones, the others after them
+  const pc = pinnedCount() - (d.tab.pinned ? 1 : 0);
+  to = d.tab.pinned ? Math.min(to, pc) : Math.max(to, pc);
   if (to === from) return;
   app.tabs.splice(from, 1);
   app.tabs.splice(to, 0, d.tab);
@@ -500,15 +528,18 @@ export function renderTabs() {
   const names = new Map<string, number>();
   for (const t of app.tabs) names.set(t.name, (names.get(t.name) ?? 0) + 1);
   for (const t of app.tabs) {
-    const d = el("div", "tab" + (t === app.active ? " active" : "") + (t.preview ? " preview" : ""));
-    d.title = relPath(t.path) + (t.rev ? `\n\n${commitTitle(t.rev)}` : "") + (t.preview ? "\n\nPreview tab: double-click to keep open" : "");
+    const d = el("div", "tab" + (t === app.active ? " active" : "") + (t.preview ? " preview" : "") + (t.pinned ? " pinned" : ""));
+    d.title = relPath(t.path) + (t.rev ? `\n\n${commitTitle(t.rev)}` : "") + (t.preview ? "\n\nPreview tab: double-click to keep open" : "")
+      + (t.pinned ? "\n\nPinned" : "");
     const g = t.rev ? undefined : app.gitFiles.get(t.path);
     d.append(iconImg(fileIcon(t.name)), el("span", "tab-name" + (g ? " git-" + g : ""), t.name));
     if (t.rev) d.append(el("span", "tab-hint tab-rev", shortSha(t.rev.sha)));
     else if ((names.get(t.name) ?? 0) > 1) d.append(el("span", "tab-hint", basename(dirname(t.path))));
+    // a pinned tab shows its pin instead of the close button: clicking it unpins
     const x = el("span", "tab-close");
-    x.innerHTML = UI.close;
-    x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
+    x.innerHTML = t.pinned ? UI.pin : UI.close;
+    x.title = t.pinned ? "Unpin" : "Close";
+    x.onclick = (e) => { e.stopPropagation(); if (t.pinned) setPinned(t, false); else closeTab(t); };
     d.append(x);
     d.onpointerdown = (e) => startDrag(t, e);
     d.onclick = () => {
@@ -523,7 +554,8 @@ export function renderTabs() {
       }
       activate(t);
     };
-    d.onauxclick = (e) => { if (e.button === 1) closeTab(t); };
+    // middle-click leaves pinned tabs open (Ctrl+W or the menu still close them)
+    d.onauxclick = (e) => { if (e.button === 1 && !t.pinned) closeTab(t); };
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t, e.clientX, e.clientY); };
     bar.append(d);
   }

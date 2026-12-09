@@ -2,7 +2,7 @@
 import { app, relPath, type Tab } from "./state";
 import { cursorPos, isShown, view } from "./editor";
 import { goToDefinition } from "./definition";
-import { activate, closeTab, closeTabs, keepOpen, openFile } from "./tabs";
+import { activate, closeTab, closeTabs, keepOpen, openFile, setPinned, unpinned } from "./tabs";
 import { revealInTree, tree } from "./sidebar";
 import { searchFor, searchInFolder } from "./search";
 import { editorName, openInEditor, openTerminal, revealInExplorer } from "./editors";
@@ -10,6 +10,8 @@ import { showMenu, type MenuItem } from "./menu";
 import { setting } from "./settings";
 import { available, getCommand, runCommand, shortcut } from "./commands";
 import { inRepo } from "./gitstatus";
+import { bookmarks, toggleBookmark } from "./bookmarks";
+import { lineOffset } from "./lineoffset";
 import { basename, copyText, dirname, winPath } from "./util";
 
 /** A menu item that runs command `id` as it is, with its title (or `label`) and key; disabled when it can't run. */
@@ -54,14 +56,18 @@ export function tabBarMenu(x: number, y: number) {
 export function tabMenu(t: Tab, x: number, y: number) {
   const tabs = app.tabs;
   const i = tabs.indexOf(t);
+  // pinned tabs stay open, except when closed one by one
+  const others = unpinned(tabs.filter((u) => u !== t));
+  const right = unpinned(tabs.slice(i + 1));
   const items: MenuItem[] = [
     { label: "Close", shortcut: t === app.active ? shortcut("tabs.close") : undefined, action: () => closeTab(t) },
-    { label: "Close Others", disabled: tabs.length < 2, action: () => closeTabs(tabs.filter((u) => u !== t)) },
-    { label: "Close to the Right", disabled: i === tabs.length - 1, action: () => closeTabs(tabs.slice(i + 1)) },
-    { label: "Close All", action: () => closeTabs(tabs) },
+    { label: "Close Others", disabled: !others.length, action: () => closeTabs(others) },
+    { label: "Close to the Right", disabled: !right.length, action: () => closeTabs(right) },
+    { label: "Close All", disabled: !unpinned(tabs).length, action: () => closeTabs(unpinned(tabs)) },
     "sep",
   ];
-  if (t.preview) items.push({ label: "Keep Open", action: () => keepOpen(t) }, "sep");
+  if (t.preview) items.push({ label: "Keep Open", action: () => keepOpen(t) });
+  items.push(t.pinned ? { label: "Unpin", action: () => setPinned(t, false) } : { label: "Pin", action: () => setPinned(t, true) }, "sep");
   items.push(
     { label: "Copy Path", action: () => copyText(winPath(t.path), "path") },
     { label: "Copy Relative Path", action: () => copyText(relPath(t.path), "relative path") },
@@ -92,6 +98,10 @@ export function contentMenu(x: number, y: number) {
     const pos = view.posAtCoords({ x, y });
     const def = cmd("editor.gotoDefinition");
     items.push("sep", { ...def, action: () => goToDefinition(pos ?? undefined) }, cmd("file.gotoSymbol", "Go to Symbol…"));
+    // the line right-clicked on (a click in the gutter is on a line too), not the cursor's
+    const ln = pos != null ? view.state.doc.lineAt(pos).number + view.state.facet(lineOffset) : line;
+    const marked = bookmarks().some((m) => m.path === t.path && m.line === ln);
+    items.push("sep", { ...cmd("bookmarks.toggle", marked ? "Remove Bookmark" : "Add Bookmark"), action: () => toggleBookmark(ln) });
   }
   if (inRepo()) {
     items.push("sep");

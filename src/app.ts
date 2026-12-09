@@ -8,6 +8,7 @@ import { activate, openFile, reloadTab } from "./tabs";
 import { updateStatus } from "./views";
 import { tree } from "./sidebar";
 import { scheduleOutlineSync } from "./outlineview";
+import { scheduleBookmarkSync } from "./bookmarks";
 import { ensureBlame, scheduleGit } from "./gitstatus";
 import { contentMenu } from "./contextmenus";
 import { setRoot } from "./project";
@@ -23,7 +24,7 @@ import { mark } from "./startup";
 
 mark("app code loaded");
 
-onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleSave(); ensureBlame(app.active); });
+onEditorSelection(() => { updateStatus(); scheduleOutlineSync(); scheduleBookmarkSync(); scheduleSave(); ensureBlame(app.active); });
 
 // cursor and scroll positions are part of the saved session
 view.scrollDOM.addEventListener("scroll", () => scheduleSave(), { passive: true });

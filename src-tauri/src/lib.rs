@@ -211,12 +211,30 @@ pub(crate) enum FileContent {
     Image { size: u64 },
     /// Shown by the webview's own PDF viewer, from disk through the asset protocol
     Pdf { size: u64 },
+    /// Audio or video, played by the webview, streamed from disk through the asset protocol
+    Media { size: u64, video: bool },
+    /// A font: the page reads its bytes (read_bytes) and shows sample text in it
+    Font { size: u64 },
     /// Too big to read at once: shown a page at a time (text) or as hex (`binary`), see pages.rs
     Large { size: u64, binary: bool },
 }
 
 fn is_image(ext: &str) -> bool {
     matches!(ext, "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "avif" | "svg")
+}
+
+/// Formats the webview (Chromium) plays
+fn is_audio(ext: &str) -> bool {
+    matches!(ext, "mp3" | "wav" | "ogg" | "oga" | "opus" | "flac" | "m4a" | "aac" | "weba")
+}
+
+fn is_video(ext: &str) -> bool {
+    matches!(ext, "mp4" | "m4v" | "webm" | "ogv" | "mov")
+}
+
+/// Formats the webview loads with the FontFace API
+fn is_font(ext: &str) -> bool {
+    matches!(ext, "ttf" | "otf" | "woff" | "woff2")
 }
 
 fn decode_utf16(bytes: &[u8], le: bool) -> String {
@@ -245,6 +263,15 @@ async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
 
     if ext == "pdf" && !force {
         return Ok(FileContent::Pdf { size });
+    }
+
+    // streamed from disk, so any size
+    if (is_audio(&ext) || is_video(&ext)) && !force {
+        return Ok(FileContent::Media { size, video: is_video(&ext) });
+    }
+
+    if is_font(&ext) && !force && size <= MAX_IMAGE_BYTES {
+        return Ok(FileContent::Font { size });
     }
 
     if size > MAX_TEXT_BYTES && !force {

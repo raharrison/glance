@@ -14,6 +14,10 @@ export type FileContent =
   | { kind: "binary"; size: number }
   | { kind: "image"; size: number } // shown from disk via the asset protocol
   | { kind: "pdf"; size: number } // the webview's PDF viewer, from disk via the asset protocol
+  /** Audio or video, played by the webview, streamed from disk via the asset protocol (mediaview.ts) */
+  | { kind: "media"; size: number; video: boolean }
+  /** A font, shown with sample text (fontview.ts) */
+  | { kind: "font"; size: number }
   /** Too big to read at once: text is shown a page at a time (pager.ts), binary as hex */
   | { kind: "large"; size: number; binary: boolean };
 
@@ -35,6 +39,8 @@ export type Tab = {
   path: string;
   name: string;
   preview: boolean;
+  /** Pinned: kept at the left of the tab bar, left open by "Close Others / All / to the Right" */
+  pinned?: boolean;
   content?: FileContent;
   error?: string;
   /** Editor state of a text file. While the tab is `app.shownTab`, `view.state` is the live one. */

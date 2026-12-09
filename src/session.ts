@@ -7,6 +7,7 @@ import { tree } from "./sidebar";
 import { getState, pathKey, setState } from "./store";
 import { setting } from "./settings";
 import { basename, serial, toast } from "./util";
+import { bookmarks, setBookmarks, type Bookmark } from "./bookmarks";
 
 const NAV_MAX = 50;
 const CLOSED_MAX = 20;
@@ -134,7 +135,7 @@ export function clearRecentRoots() {
 
 // ------------------------------------------------------------------ saved session
 
-type SavedTab = Loc & { preview?: boolean };
+type SavedTab = Loc & { preview?: boolean; pinned?: boolean };
 type Saved = {
   /** The folder, for anyone reading the file (the file name is a hash of it) */
   root: string;
@@ -143,6 +144,7 @@ type Saved = {
   expanded: string[];
   treeTop: number;
   recent: string[];
+  bookmarks: Bookmark[];
 };
 
 /** Folder whose session is loaded; saving is off until it is (and while switching folders). */
@@ -165,7 +167,16 @@ function savedTab(v: unknown): SavedTab | null {
     md: o.md === "preview" || o.md === "source" ? o.md : undefined,
     mdScroll: finite(o.mdScroll),
     preview: o.preview === true,
+    pinned: o.pinned === true,
   };
+}
+
+/** A bookmark from a session file, checked like a tab. */
+function savedBookmark(v: unknown): Bookmark | null {
+  const o = v as Record<string, unknown> | null;
+  const line = finite(o?.line);
+  if (typeof o?.path !== "string" || line == null || line < 1) return null;
+  return { path: o.path, line: Math.round(line), text: typeof o.text === "string" ? o.text : "" };
 }
 
 export function scheduleSave() {
@@ -183,11 +194,12 @@ export async function saveSession() {
   const tabs = app.tabs.filter((t) => !t.rev);
   const value: Saved = {
     root: r,
-    tabs: tabs.map((t) => ({ ...captureLoc(t), ...(t.preview ? { preview: true } : {}) })),
+    tabs: tabs.map((t) => ({ ...captureLoc(t), ...(t.preview ? { preview: true } : {}), ...(t.pinned ? { pinned: true } : {}) })),
     active: app.active ? tabs.indexOf(app.active) : -1,
     expanded: tree.expandedPaths(),
     treeTop: Math.round(tree.scrollTop),
     recent,
+    bookmarks: bookmarks(),
   };
   const json = JSON.stringify(value);
   const key = pathKey(r);
@@ -209,6 +221,7 @@ export function leaveRoot() {
   fwd = [];
   closed = [];
   recent = [];
+  setBookmarks([]);
 }
 
 /**
@@ -244,12 +257,15 @@ export async function restoreSession(root: string, current: () => boolean, saved
   tabs = tabs.filter((_, i) => exist[i]);
   if (active && !tabs.includes(active)) active = undefined;
   // there is at most one preview tab, and none when preview tabs are off
-  const pv = tabs.filter((t) => t.preview);
+  const pv = tabs.filter((t) => t.preview && !t.pinned);
   for (const t of setting("tabs.preview") ? pv.slice(0, -1) : pv) t.preview = false;
+  // pinned tabs first (a file edited by hand may have them anywhere)
+  tabs = [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)];
 
   const treeTop = finite(s.treeTop);
   if (treeTop) tree.scrollTop = treeTop;
-  app.tabs = tabs.map(({ preview, ...loc }) => lazyTab(loc, !!preview));
+  app.tabs = tabs.map(({ preview, pinned, ...loc }) => lazyTab(loc, !!preview, !!pinned));
+  setBookmarks((Array.isArray(s.bookmarks) ? s.bookmarks : []).map(savedBookmark).filter((b): b is Bookmark => !!b));
   sessionRoot = root;
   activate(active ? app.tabs[tabs.indexOf(active)] : null, true, false);
 }

@@ -74,5 +74,7 @@ export const UI = {
   branch: svg(`<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5" r="1.5"/><path d="M4.5 5v6M11.5 6.5c0 3-7 2-7 4.5"/>`),
   gear: svg(`<circle cx="8" cy="8" r="2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/><circle cx="8" cy="8" r="4.5"/>`),
   diff: svg(`<path d="M8 2.5v6M5 5.5h6M5 12.5h6"/>`),
+  pin: svg(`<path d="M9.5 2l4.5 4.5"/><path d="M10.6 3.1L7.4 6.3l-3.2.6 4.9 4.9.6-3.2 3.2-3.2"/><path d="M6.7 9.3L2.5 13.5"/>`),
+  clearAll: svg(`<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 1h3.8a1 1 0 0 0 1-1l.6-8.5"/>`),
   reveal: svg(`<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.5"/>`),
 };

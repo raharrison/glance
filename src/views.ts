@@ -8,6 +8,8 @@ import { isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
 import { isExternal, previewTopLine, resolvePath, scrollPreviewToLine, scrollToAnchor } from "./markdown";
 import { MODE_SETTING, PREVIEW_LABEL, renderRich } from "./rich";
 import { renderImage } from "./imageview";
+import { renderMedia } from "./mediaview";
+import { renderFont } from "./fontview";
 import { isLogFile, setFollow } from "./follow";
 import { renderHex } from "./hexview";
 import { activate, forceLoad, openFile, showPage } from "./tabs";
@@ -183,7 +185,7 @@ function clearAlt() {
   altEl.classList.remove("fill");
 }
 
-/** Files without an editable text: images, PDFs, binary files (hex), errors. */
+/** Files without an editable text: images, PDFs, audio / video, fonts, binary files (hex), errors. */
 function renderAlt(t: Tab) {
   if (t.loading) return clearAlt(); // a restored tab reading its file for the first time
   if (altShown?.tab === t && altShown.version === t.version) return;
@@ -210,6 +212,12 @@ function renderAlt(t: Tab) {
     frame.title = t.name;
     frame.src = src();
     altEl.append(frame);
+  } else if (c.kind === "media") {
+    altEl.classList.add("fill");
+    renderMedia(altEl, t.path, src(), c.size, c.video, signal);
+  } else if (c.kind === "font") {
+    altEl.classList.add("fill");
+    renderFont(altEl, t.path, t.name, c.size, signal);
   } else if (c.kind === "binary" || (c.kind === "large" && c.binary && !t.rev)) {
     altEl.classList.add("fill");
     // a version from git is not on disk to read bytes from

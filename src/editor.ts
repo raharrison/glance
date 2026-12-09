@@ -10,6 +10,7 @@ import { search, searchKeymap, highlightSelectionMatches, gotoLine } from "@code
 import { defaultKeymap } from "@codemirror/commands";
 import { createFindPanel, jumpField, setJump, resultHighlight, resultQueryOf, setResultQuery } from "./find";
 import { gitGutter } from "./gitgutter";
+import { bookmarkGutter } from "./bookmarkgutter";
 import { blameField } from "./gitblame";
 import { indentGuides } from "./indentguides";
 import { defLinks } from "./deflink";
@@ -119,6 +120,8 @@ export const diffComp = new Compartment();
  *  `offset` numbers the lines from offset + 1 (a page of a large file). */
 export function extensions(lang: Extension | null, big: boolean, diff: Extension = [], offset = 0): Extension[] {
   return [
+    // first, so its gutter is the leftmost one
+    bookmarkGutter,
     prefsComp.of(prefs), common, big ? [] : highlightSelectionMatches(), lang ?? [], diffComp.of(diff),
     offset ? lineOffset.of(offset) : [],
   ];
