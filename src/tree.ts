@@ -1,6 +1,7 @@
 // Virtualized file tree with keyboard navigation, indent guides and file icons.
 import { invoke } from "@tauri-apps/api/core";
 import { fileIcon, folderIcon, iconImg, UI } from "./icons";
+import { gitCode } from "./state";
 
 type Entry = { name: string; path: string; is_dir: boolean };
 type Node = {
@@ -36,6 +37,9 @@ export class FileTree {
   private lastClick = { path: "", time: 0 };
   private refreshing: Promise<void> | null = null;
   private refreshAgain = false;
+  /** What the next refresh run re-lists: everything, or these folders */
+  private pendingFull = false;
+  private pendingDirs = new Set<string>();
   showIgnored = false;
   /** Called when folders are expanded / collapsed or the tree scrolls */
   onChange: () => void = () => {};
@@ -182,7 +186,8 @@ export class FileTree {
     name.className = "name";
     name.textContent = n.name;
     r.append(name);
-    const g = n.isDir ? this.gitDirs.get(n.path) : this.gitFiles.get(n.path);
+    // (inside an untracked folder: untracked too)
+    const g = (n.isDir && this.gitDirs.get(n.path)) || gitCode(this.gitFiles, n.path);
     if (g) {
       r.classList.add("git-" + g);
       const badge = document.createElement("span");
@@ -331,8 +336,20 @@ export class FileTree {
     }
   }
 
-  /** Re-list the root and every expanded folder. Calls made while one runs are coalesced into one more run. */
-  refresh(): Promise<void> {
+  /**
+   * Re-list folders: with `changed` (paths that were created, removed or renamed) only the folders
+   * they are in, else the root and every expanded folder. Calls made while one runs are coalesced
+   * into one more run.
+   */
+  refresh(changed?: string[]): Promise<void> {
+    if (!changed) this.pendingFull = true;
+    else {
+      for (const p of changed) {
+        const i = p.lastIndexOf("/");
+        this.pendingDirs.add(i <= 2 ? p.slice(0, i + 1) : p.slice(0, i)); // ("C:/x" is in "C:/")
+        this.pendingDirs.add(p); // (a folder that was itself changed, when it is listed)
+      }
+    }
     if (this.refreshing) {
       this.refreshAgain = true;
       return this.refreshing;
@@ -341,13 +358,62 @@ export class FileTree {
       try {
         do {
           this.refreshAgain = false;
-          await this.refreshOnce();
+          const [full, dirs] = [this.pendingFull, this.pendingDirs];
+          this.pendingFull = false;
+          this.pendingDirs = new Set();
+          if (full) await this.refreshOnce();
+          else await this.refreshDirs(dirs);
         } while (this.refreshAgain);
       } finally {
         this.refreshing = null;
       }
     })();
     return this.refreshing;
+  }
+
+  /** Re-list the listed folders among `dirs`. Entries that stay keep their nodes (and with them
+   *  what is expanded below them). */
+  private async refreshDirs(dirs: Set<string>) {
+    const root = this.root;
+    if (!root) return;
+    const listed: Node[] = [];
+    const walk = (n: Node) => {
+      if (!n.children) return;
+      if (dirs.has(n.path)) listed.push(n);
+      for (const c of n.children) if (c.isDir) walk(c);
+    };
+    walk(root);
+    if (!listed.length) return;
+    const fresh = await Promise.all(listed.map(async (n) => {
+      // collapsed: listed again when it is next expanded
+      if (!n.expanded) return null;
+      const f: Node = { ...n, children: undefined };
+      await this.load(f);
+      return f;
+    }));
+    if (this.root !== root) return; // another folder was opened meanwhile
+    listed.forEach((n, i) => {
+      const f = fresh[i];
+      if (!f) {
+        n.children = undefined;
+        return;
+      }
+      const old = new Map((n.children ?? []).map((c) => [c.path, c]));
+      n.children = (f.children ?? []).map((c) => {
+        const o = old.get(c.path);
+        if (o && o.isDir === c.isDir) {
+          o.name = c.name; // (a change of case only)
+          return o;
+        }
+        c.parent = n;
+        return c;
+      });
+      n.error = f.error;
+    });
+    const focusPath = this.focus?.path;
+    this.rebuild();
+    this.focus = this.flat.find((n) => n.path === focusPath) ?? null;
+    this.render();
   }
 
   private async refreshOnce() {

@@ -5,14 +5,14 @@ import { EditorView } from "@codemirror/view";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { getSearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/search";
-import { app, relPath, type FileContent, type Loc, type Tab } from "./state";
+import { app, gitCode, relPath, type FileContent, type Loc, type Tab } from "./state";
 import { clearEditor, extensions, jumpTo, liveState, view } from "./editor";
 import { reopenFindPanel, resultQueryOf, setResultQuery } from "./find";
 import { MODE_SETTING, richKind } from "./rich";
 import { lineOffsetOf, pageCount, pageOfLine, readIndex, readPage, type PageIndex, type Paging } from "./pager";
 import { renderCrumbs, renderMain, saveRichScroll, showAnchor, updateStatus } from "./views";
 import { renderOutline } from "./outlineview";
-import { diffBase, diffExtension, ensureBlame, loadMerge, updateTabGit } from "./gitstatus";
+import { diffBase, diffExtension, ensureBlame, ensureTabGit, loadMerge, updateTabGit } from "./gitstatus";
 import { renderGitView } from "./gitview";
 import { commitTitle, gitShow, shortSha, type Commit } from "./git";
 import { tree } from "./sidebar";
@@ -47,7 +47,8 @@ async function loadTab(tab: Tab): Promise<boolean> {
   try {
     content = rev
       ? await gitShow(tab.path, rev.sha, rev.path)
-      : await invoke<FileContent>("read_file", { path: tab.path, force: !!tab.force });
+      // files with a rendered view are read whole up to a larger size: the view needs all of the text
+      : await invoke<FileContent>("read_file", { path: tab.path, force: !!tab.force, whole: !!richKind(tab.name) });
   } catch (e) {
     error = String(e);
   }
@@ -115,12 +116,39 @@ function wantedPage(tab: Tab, index: PageIndex): number {
   return tab.restore?.line != null ? pageOfLine(index, tab.restore.line) : 0;
 }
 
+/** The page read in flight per tab, and a count of the pages asked for */
+const pageLoads = new WeakMap<Tab, Promise<boolean>>();
+const pageAsks = new WeakMap<Tab, number>();
+
+/**
+ * Read page `n` of a paged tab. One page is read at a time per tab; asking again meanwhile only
+ * changes which page is read next (F4 held down over the results in a big file must not start a
+ * 2 MB read for every step, they would all run at once). False if the read failed, or a newer
+ * request took over.
+ */
+async function loadPage(t: Tab, n: number): Promise<boolean> {
+  const my = (pageAsks.get(t) ?? 0) + 1;
+  pageAsks.set(t, my);
+  for (let p = pageLoads.get(t); p; p = pageLoads.get(t)) {
+    await p;
+    if (pageAsks.get(t) !== my) return false;
+  }
+  // set now: a read that finished meanwhile cleared what was asked for before it
+  t.pageWant = n;
+  const load = loadTab(t);
+  pageLoads.set(t, load);
+  try {
+    return (await load) && pageAsks.get(t) === my;
+  } finally {
+    if (pageLoads.get(t) === load) pageLoads.delete(t);
+  }
+}
+
 /** Show page `n` of a paged tab, at its top. */
 export async function showPage(t: Tab, n: number) {
   if (!t.page || n < 0 || n >= pageCount(t.page.index) || n === t.page.n) return;
   if (app.active === t) recordNav();
-  t.pageWant = n;
-  if (!(await loadTab(t)) || !app.tabs.includes(t)) return;
+  if (!(await loadPage(t, n)) || !app.tabs.includes(t)) return;
   if (app.active === t) {
     renderMain(true);
     renderCrumbs();
@@ -133,6 +161,93 @@ export async function showPage(t: Tab, n: number) {
 export async function forceLoad(t: Tab) {
   t.force = true;
   if (await loadTab(t) && app.active === t) activate(t);
+}
+
+/** Files that grow to this size are read again whole rather than added to (and are then paged) */
+const APPEND_MAX = 10 * 1024 * 1024;
+/** Bytes compared at the start of a file to tell that it only grew */
+const HEAD_CHECK = 4096;
+
+/** Bytes of `b` up to the last whole UTF-8 character (a write can stop part way through one). */
+function wholeChars(b: Uint8Array): number {
+  const i = b.length;
+  // step back over continuation bytes to the lead byte of the last character
+  let k = i - 1;
+  while (k >= 0 && i - k <= 4 && (b[k] & 0xc0) === 0x80) k--;
+  if (k < 0) return i;
+  const lead = b[k];
+  const need = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  return i - k < need ? k : i;
+}
+
+/** Text of UTF-8 bytes, null if they are not valid UTF-8 */
+function utf8(b: Uint8Array): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Add what was written to the end of a tab's file since it was read, if that is all that happened:
+ * the file is longer and starts as before. Much cheaper than reading a followed log again every
+ * second. Returns null when the file has to be read again (it shrank, was rewritten, is not plain
+ * UTF-8, or the tab is paged, compared or rendered), true when text was added, false when there was
+ * nothing to add yet.
+ */
+async function tryAppend(t: Tab, atEnd: boolean): Promise<boolean | null> {
+  const c = t.content;
+  const st0 = liveState(t);
+  if (!st0 || t.page || t.rev || t.rich || t.diff || c?.kind !== "text" || c.encoding !== "UTF-8" || c.lossy) return null;
+  const old = c.size;
+  let size: number;
+  try {
+    [size] = await invoke<[number, number]>("file_stamp", { path: t.path });
+  } catch {
+    return null;
+  }
+  // (same size: changed in place)
+  if (size <= old || size > APPEND_MAX) return null;
+  let head: Uint8Array;
+  let tail: Uint8Array;
+  try {
+    const read = (offset: number, len: number) =>
+      invoke<ArrayBuffer>("read_bytes", { path: t.path, offset, len }).then((b) => new Uint8Array(b));
+    [head, tail] = await Promise.all([read(0, Math.min(old, HEAD_CHECK)), read(old, size - old)]);
+  } catch {
+    return null;
+  }
+  // the start is unchanged (the document has no byte order mark and "\n" for every line break)
+  if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) head = head.subarray(3);
+  const start = utf8(head.subarray(0, wholeChars(head)))?.replace(/\r$/, "").replace(/\r\n?/g, "\n");
+  if (start == null || st0.doc.sliceString(0, start.length) !== start) return null;
+  // hold back a character that is not all there yet, and a "\r" that may be half of a "\r\n"
+  let n = wholeChars(tail);
+  if (n && tail[n - 1] === 0x0d) n--;
+  const text = utf8(tail.subarray(0, n));
+  if (text == null) return null;
+  // another reload got there first
+  const st = liveState(t);
+  if (t.content !== c || c.size !== old || !st || st.doc !== st0.doc || !app.tabs.includes(t)) return false;
+  if (!n) return false;
+  const insert = st.toText(text);
+  const len = st.doc.length;
+  // crossing the size that turns highlighting off: read again, to get the plain setup
+  if (len <= BIG_DOC && len + insert.length > BIG_DOC) return null;
+  c.size = old + n;
+  const end = len + insert.length;
+  const spec = { changes: { from: len, insert }, selection: t.follow ? { anchor: end } : undefined };
+  if (app.shownTab === t) {
+    view.dispatch({ ...spec, effects: atEnd ? EditorView.scrollIntoView(end, { y: "end" }) : [] });
+  } else {
+    t.state = st.update(spec).state;
+    if (atEnd) t.topPos = t.state.doc.line(Math.max(1, t.state.doc.lines - 60)).from;
+  }
+  t.version++;
+  updateTabGit(t);
+  syncTab(t);
+  return true;
 }
 
 /** Re-read a file that changed on disk, keeping cursor, scroll position and the find widget. */
@@ -150,6 +265,18 @@ export async function reloadTab(t: Tab) {
   // a large file at the end of its last page: the new last page (the file may have grown pages)
   if (atEnd && t.page && t.page.n === pageCount(t.page.index) - 1) t.pageWant = Number.MAX_SAFE_INTEGER;
   saveRichScroll(t);
+
+  // grown at the end (a log being written): only the new part is read and added
+  const appended = await tryAppend(t, atEnd);
+  if (appended !== null) {
+    if (appended && app.active === t && app.tabs.includes(t)) {
+      renderCrumbs();
+      renderOutline();
+      updateStatus();
+      ensureBlame(t);
+    }
+    return;
+  }
 
   if (!(await loadTab(t)) || !app.tabs.includes(t)) return;
   if (t.state) {
@@ -209,8 +336,7 @@ export function applyLoc(t: Tab, loc: Loc) {
   if (t.page) {
     const n = pageOfLine(t.page.index, loc.line);
     if (n !== t.page.n) {
-      t.pageWant = n;
-      loadTab(t).then((ok) => {
+      loadPage(t, n).then((ok) => {
         if (!ok || !app.tabs.includes(t)) return;
         applyLoc(t, loc);
         if (app.active === t) { renderMain(); renderCrumbs(); renderOutline(); updateStatus(); }
@@ -317,8 +443,7 @@ export async function openFile(path: string, opts: OpenOpts = {}) {
   if (line != null && tab.page) {
     const n = pageOfLine(tab.page.index, line);
     if (n !== tab.page.n) {
-      tab.pageWant = n;
-      if (!(await loadTab(tab)) || seq !== openSeq || !app.tabs.includes(tab)) return;
+      if (!(await loadPage(tab, n)) || seq !== openSeq || !app.tabs.includes(tab)) return;
     }
     line -= lineOffsetOf(tab);
   }
@@ -330,10 +455,40 @@ export async function openFile(path: string, opts: OpenOpts = {}) {
   if (opts.anchor) showAnchor(tab, opts.anchor);
 }
 
+/** Hidden tabs keep their editor state while they are among this many most recently shown tabs */
+const KEEP_TABS = 10;
+/** and while the text of those kept adds up to at most this many characters */
+const KEEP_CHARS = 20_000_000;
+/** The most recently shown tabs are kept whatever their size */
+const KEEP_RECENT = 3;
+/** When each tab was last shown (a counter) */
+const shownAt = new WeakMap<Tab, number>();
+let shownClock = 0;
+
+/** Let go of the editor state of tabs not shown for a while: they read their file again (and go back
+ *  to where they were) when next shown, as restored tabs do. Memory otherwise grows with every file
+ *  opened. Pinned and followed tabs are kept. */
+function unloadOldTabs() {
+  const loaded = app.tabs
+    .filter((t) => t.state && t !== app.active && t !== app.shownTab && t !== app.shownRich && !t.loading && !t.pinned && !t.follow)
+    .sort((a, b) => (shownAt.get(b) ?? 0) - (shownAt.get(a) ?? 0));
+  let chars = 0;
+  loaded.forEach((t, i) => {
+    chars += t.state!.doc.length;
+    // the last few are always kept, whatever their size (switching between big files stays quick);
+    // (the active tab is one of the kept ones)
+    if (i < KEEP_RECENT - 1 || (i < KEEP_TABS - 1 && chars <= KEEP_CHARS)) return;
+    t.restore = captureLoc(t);
+    // loadSeq 0: needsLoad, and a reload still in flight drops what it read
+    Object.assign(t, { state: undefined, content: undefined, hunks: undefined, topPos: undefined, page: undefined, blameKey: undefined, loadSeq: 0 });
+  });
+}
+
 /** Show `tab`. With `history`, the place we leave is added to the back/forward history. */
 export function activate(tab: Tab | null, restore = true, history = true) {
   if (history && tab !== app.active) recordNav();
   app.active = tab;
+  if (tab) shownAt.set(tab, ++shownClock);
   if (tab) {
     if (!tab.rev) touchRecent(tab.path);
     if (needsLoad(tab)) {
@@ -351,6 +506,8 @@ export function activate(tab: Tab | null, restore = true, history = true) {
   renderGitView();
   renderBookmarks();
   ensureBlame(tab);
+  ensureTabGit(tab);
+  unloadOldTabs();
   scheduleSave();
 }
 
@@ -533,7 +690,7 @@ export function renderTabs() {
     const d = el("div", "tab" + (t === app.active ? " active" : "") + (t.preview ? " preview" : "") + (t.pinned ? " pinned" : ""));
     d.title = relPath(t.path) + (t.rev ? `\n\n${commitTitle(t.rev)}` : "") + (t.preview ? "\n\nPreview tab: double-click to keep open" : "")
       + (t.pinned ? "\n\nPinned" : "");
-    const g = t.rev ? undefined : app.gitFiles.get(t.path);
+    const g = t.rev ? undefined : gitCode(app.gitFiles, t.path);
     d.append(iconImg(fileIcon(t.name)), el("span", "tab-name" + (g ? " git-" + g : ""), t.name));
     if (t.rev) d.append(el("span", "tab-hint tab-rev", shortSha(t.rev.sha)));
     else if ((names.get(t.name) ?? 0) > 1) d.append(el("span", "tab-hint", basename(dirname(t.path))));

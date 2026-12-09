@@ -75,6 +75,9 @@ impl Ignores {
     }
 }
 
+/// Shortest time between two rebuilds of the file index after changes
+const INDEX_GAP: Duration = Duration::from_secs(3);
+
 pub fn start(app: AppHandle, st: Arc<AppState>, root: PathBuf, gen: u64) -> Option<RecommendedWatcher> {
     let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
     let mut w = notify::recommended_watcher(tx).ok()?;
@@ -82,7 +85,34 @@ pub fn start(app: AppHandle, st: Arc<AppState>, root: PathBuf, gen: u64) -> Opti
 
     std::thread::spawn(move || {
         let mut ignores = Ignores { root: root.clone(), cache: HashMap::new() };
-        while let Ok(first) = rx.recv() {
+        // The file index (a walk of the whole folder) is rebuilt at most once per INDEX_GAP: during a
+        // long burst of changes (a build, a checkout) a change is held back and done after the gap.
+        let mut last_index: Option<Instant> = None;
+        let mut index_held = false;
+        let index = |last: &mut Option<Instant>| {
+            if st.root_gen.load(SeqCst) == gen {
+                spawn_index(app.clone(), st.clone(), root.clone(), gen);
+            }
+            *last = Some(Instant::now());
+        };
+        loop {
+            let first = if index_held {
+                let due = last_index.map_or(Duration::ZERO, |t| INDEX_GAP.saturating_sub(t.elapsed()));
+                match rx.recv_timeout(due) {
+                    Ok(e) => e,
+                    Err(RecvTimeoutError::Timeout) => {
+                        index_held = false;
+                        index(&mut last_index);
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(e) => e,
+                    Err(_) => return,
+                }
+            };
             // collect a burst of events until things go quiet for 150 ms (max 1 s)
             let mut batch = vec![first];
             let start = Instant::now();
@@ -146,7 +176,12 @@ pub fn start(app: AppHandle, st: Arc<AppState>, root: PathBuf, gen: u64) -> Opti
                 continue;
             }
             if structure {
-                spawn_index(app.clone(), st.clone(), root.clone(), gen);
+                if last_index.is_some_and(|t| t.elapsed() < INDEX_GAP) {
+                    index_held = true;
+                } else {
+                    index_held = false;
+                    index(&mut last_index);
+                }
             }
             let _ = app.emit("fs-changed", FsChanged { paths: paths.into_iter().collect(), structure, git, rescan });
         }

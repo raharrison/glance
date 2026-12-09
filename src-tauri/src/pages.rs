@@ -47,7 +47,15 @@ pub(crate) fn looks_binary(path: &Path) -> io::Result<bool> {
 /// Raw bytes for the hex view (an ArrayBuffer in the page, no JSON).
 #[tauri::command]
 pub(crate) async fn read_bytes(path: String, offset: u64, len: u64) -> Result<Response, String> {
-    read_range(Path::new(&path), offset, len).map(Response::new).map_err(|e| e.to_string())
+    blocking(move || read_range(Path::new(&path), offset, len).map(Response::new)).await
+}
+
+/// Run file reading off the async runtime's threads (a slow disk or network share must not hold them).
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> io::Result<T> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -127,23 +135,27 @@ fn index_chunked(mut r: impl Read, page: u64, from: u64, line: u64, chunk: usize
 /// there on: a growing file is not read again from the start.
 #[tauri::command]
 pub(crate) async fn page_index(path: String, from: Option<(u64, u64)>) -> Result<PageIndex, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(move || {
         let (offset, line) = from.unwrap_or((0, 1));
         let mut f = File::open(&path)?;
         f.seek(SeekFrom::Start(offset))?;
         index(f, PAGE_BYTES, offset, line)
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
 }
 
 /// Text of the bytes `start..end`, invalid UTF-8 replaced (a byte order mark at the start dropped).
 #[tauri::command]
 pub(crate) async fn read_page(path: String, start: u64, end: u64) -> Result<String, String> {
-    let bytes = read_range(Path::new(&path), start, end.saturating_sub(start)).map_err(|e| e.to_string())?;
-    let body = if start == 0 { bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes) } else { &bytes };
-    Ok(String::from_utf8_lossy(body).into_owned())
+    blocking(move || {
+        let mut bytes = read_range(Path::new(&path), start, end.saturating_sub(start))?;
+        if start == 0 && bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            bytes.drain(..3);
+        }
+        // valid UTF-8 (the usual case) becomes the String without a copy
+        Ok(String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+    })
+    .await
 }
 
 /// Size and modification time (ms) of a file, to tell cheaply whether it changed.

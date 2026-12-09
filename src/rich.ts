@@ -1,7 +1,10 @@
 // Rendered views of files, shown instead of the source: markdown preview, JSON / YAML tree,
-// CSV / TSV table. The tree and table code loads the first time one is shown.
+// CSV / TSV table. The code of each loads the first time one is shown. Each renderer keeps what it
+// parsed per document (a `Text` is replaced, never changed, when the file changes), so showing a
+// tab again does not parse its file again.
+import type { Text } from "@codemirror/state";
 import type { RichKind, Tab } from "./state";
-import { isMarkdown, renderMarkdown } from "./markdown";
+import { isMarkdown } from "./mdlinks";
 
 /** The rendered view a file has, if any. */
 export function richKind(name: string): RichKind | null {
@@ -38,20 +41,22 @@ export type RichContext = {
   showSource: (line: number) => void;
 };
 
-/** Render `text` of tab `t` into `container`. */
-export async function renderRich(container: HTMLElement, t: Tab, text: string, root: string | null, ctx: RichContext) {
+/** Render document `doc` of tab `t` into `container`. */
+export async function renderRich(container: HTMLElement, t: Tab, doc: Text, root: string | null, ctx: RichContext) {
   switch (t.rich!.kind) {
-    case "markdown":
-      renderMarkdown(container, text, t.path, root);
+    case "markdown": {
+      const { renderMarkdown } = await import("./markdown");
+      if (!ctx.signal.aborted) renderMarkdown(container, doc, t.path, root);
       return;
+    }
     case "tree": {
       const { renderTree } = await import("./datatree");
-      if (!ctx.signal.aborted) await renderTree(container, text, t.name, ctx);
+      if (!ctx.signal.aborted) await renderTree(container, doc, t.name, ctx);
       return;
     }
     case "table": {
       const { renderTable } = await import("./table");
-      if (!ctx.signal.aborted) renderTable(container, text, t.name, ctx);
+      if (!ctx.signal.aborted) renderTable(container, doc, t.name, ctx);
       return;
     }
   }

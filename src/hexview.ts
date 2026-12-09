@@ -78,7 +78,7 @@ export function renderHex(host: HTMLElement, path: string, size: number, signal:
         chunks.set(c, new Uint8Array(buf));
         // keep the newest chunks only
         if (chunks.size > MAX_CHUNKS) chunks.delete(chunks.keys().next().value!);
-        draw();
+        scheduleDraw();
         showSel(); // its value may have just arrived
       })
       .catch(() => {})
@@ -93,7 +93,13 @@ export function renderHex(host: HTMLElement, path: string, size: number, signal:
     return data[i - c * CHUNK];
   }
 
+  let raf = 0;
+  /** Draw at the next frame: scroll events and arriving chunks come many to a frame */
+  const scheduleDraw = () => { raf ||= requestAnimationFrame(draw); };
+
   function draw() {
+    cancelAnimationFrame(raf);
+    raf = 0;
     const [first, shift] = firstRow();
     view.style.transform = `translateY(${-shift}px)`;
     const frag = document.createDocumentFragment();
@@ -152,10 +158,10 @@ export function renderHex(host: HTMLElement, path: string, size: number, signal:
     selInfo.textContent = parts.join("   ·   ");
   }
 
-  scroll.addEventListener("scroll", draw, { passive: true, signal });
-  const ro = new ResizeObserver(draw);
+  scroll.addEventListener("scroll", scheduleDraw, { passive: true, signal });
+  const ro = new ResizeObserver(scheduleDraw);
   ro.observe(scroll);
-  signal.addEventListener("abort", () => ro.disconnect());
+  signal.addEventListener("abort", () => { ro.disconnect(); cancelAnimationFrame(raf); });
 
   view.addEventListener("mousedown", (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");

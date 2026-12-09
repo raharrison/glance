@@ -1,6 +1,7 @@
-// Text files too big to read at once (over 50 MB) are shown a page at a time: pages.rs cuts them
-// into pages of about 2 MB at line breaks. Each page is an ordinary document whose line numbers
-// continue from the page before (lineOffset); lines passed around the app are whole-file lines.
+// Text files too big to read at once (over 10 MB, or 50 MB for files with a rendered view) are
+// shown a page at a time: pages.rs cuts them into pages of about 2 MB at line breaks. Each page is
+// an ordinary document whose line numbers continue from the page before (lineOffset); lines passed
+// around the app are whole-file lines.
 import { invoke } from "@tauri-apps/api/core";
 import type { Tab } from "./state";
 

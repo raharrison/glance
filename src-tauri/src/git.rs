@@ -1,10 +1,11 @@
 //! Git integration by shelling out to the git CLI (no window flashes on Windows).
 use std::path::Path;
+use std::sync::Mutex;
 
 use serde::Serialize;
 
 use crate::external::command;
-use crate::{decode_text, FileContent, MAX_TEXT_BYTES};
+use crate::{decode_text, lock, FileContent, MAX_TEXT_BYTES};
 
 fn run_git_bytes(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = command("git")
@@ -55,54 +56,82 @@ pub struct GitStatus {
     files: Vec<(String, char)>,
 }
 
+/// The last folder asked about and where it sits in its repository (`rev-parse --show-prefix`):
+/// status runs after every change, and the answer does not change while the folder is open.
+static PREFIX: Mutex<Option<(String, String)>> = Mutex::new(None);
+
 fn status_blocking(root: &str) -> GitStatus {
     let rootp = Path::new(root);
     // where the folder sits inside the repository ("" at the top, "sub/dir/" below it);
     // status paths are relative to the top, so strip this to get folder-relative paths.
     // Comparing relative paths avoids any trouble with drive letter case, junctions or subst drives.
-    let Some(prefix) = run_git(rootp, &["rev-parse", "--show-prefix"]) else {
+    let cached = lock(&PREFIX).as_ref().filter(|(r, _)| r == root).map(|(_, p)| p.clone());
+    let prefix = match cached {
+        Some(p) => p,
+        None => {
+            let Some(p) = run_git(rootp, &["rev-parse", "--show-prefix"]) else {
+                return GitStatus::default();
+            };
+            let p = p.trim_end_matches(['\r', '\n']).to_string();
+            *lock(&PREFIX) = Some((root.to_string(), p.clone()));
+            p
+        }
+    };
+    // untracked folders are listed as folders, not file by file: a folder of thousands of new
+    // files (node_modules without a .gitignore) would otherwise make every refresh slow
+    let args = ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"];
+    let Some(out) = run_git(rootp, &args) else {
+        // not a repository (any more): look the prefix up again next time
+        *lock(&PREFIX) = None;
         return GitStatus::default();
     };
-    let prefix = prefix.trim_end_matches(['\r', '\n']);
-    let Some(out) = run_git(rootp, &["status", "--porcelain=v1", "-z", "-b", "--untracked-files=all"]) else {
-        return GitStatus::default();
-    };
+    parse_status(&out, &prefix, root.trim_end_matches('/'))
+}
 
-    let root_trim = root.trim_end_matches('/');
-    let mut st = GitStatus {
-        head: run_git(rootp, &["rev-parse", "-q", "--verify", "HEAD"]).map(|h| h.trim().to_string()),
-        ..GitStatus::default()
-    };
+/// `git status --porcelain=v2 -z --branch` output as a GitStatus: paths under `prefix` (relative to
+/// the top of the repository) are made absolute paths under `root`; others are left out.
+fn parse_status(out: &str, prefix: &str, root: &str) -> GitStatus {
+    let mut st = GitStatus::default();
     let mut recs = out.split('\0');
     while let Some(r) = recs.next() {
-        if let Some(b) = r.strip_prefix("## ") {
-            let b = b.strip_prefix("No commits yet on ").unwrap_or(b);
-            st.branch = Some(b.split("...").next().unwrap_or(b).trim().to_string());
+        if let Some(h) = r.strip_prefix("# branch.") {
+            if let Some(oid) = h.strip_prefix("oid ") {
+                st.head = (oid != "(initial)").then(|| oid.to_string());
+            } else if let Some(b) = h.strip_prefix("head ") {
+                st.branch = Some(if b == "(detached)" { "HEAD (no branch)".to_string() } else { b.to_string() });
+            }
             continue;
         }
-        let (Some(xy), Some(rel)) = (r.get(..2), r.get(3..)) else { continue };
-        if rel.is_empty() {
-            continue;
-        }
-        let mut xy = xy.chars();
-        let (x, y) = (xy.next().unwrap_or(' '), xy.next().unwrap_or(' '));
-        if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
-            recs.next(); // the original path of a rename/copy
-        }
-        let code = match (x, y) {
-            ('!', '!') => continue,
-            ('?', '?') => 'U',
-            _ if x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D') => 'C',
-            _ if x == 'D' || y == 'D' => 'D',
-            _ if x == 'A' => 'A',
-            _ if x == 'R' => 'R',
-            _ => 'M',
+        // ordinary, renamed / copied (its original path is the next record), unmerged, untracked
+        let (code, rel) = match r.as_bytes().first() {
+            Some(b'1') => (change_code(r), r.splitn(9, ' ').nth(8)),
+            Some(b'2') => {
+                recs.next();
+                (change_code(r), r.splitn(10, ' ').nth(9))
+            }
+            Some(b'u') => ('C', r.splitn(11, ' ').nth(10)),
+            Some(b'?') => ('U', r.get(2..)),
+            _ => continue,
         };
+        let Some(rel) = rel.filter(|p| !p.is_empty()) else { continue };
         if let Some(sub) = rel.strip_prefix(prefix) {
-            st.files.push((format!("{root_trim}/{sub}"), code));
+            st.files.push((format!("{root}/{sub}"), code));
         }
     }
     st
+}
+
+/// Status letter of a changed (not unmerged or untracked) entry from its XY field (`.` is unchanged).
+fn change_code(r: &str) -> char {
+    let mut xy = r.get(2..4).unwrap_or("..").chars();
+    let (x, y) = (xy.next().unwrap_or('.'), xy.next().unwrap_or('.'));
+    match (x, y) {
+        ('A', 'A') | ('D', 'D') => 'C',
+        _ if x == 'D' || y == 'D' => 'D',
+        ('A', _) => 'A',
+        ('R', _) => 'R',
+        _ => 'M',
+    }
 }
 
 #[tauri::command]
@@ -370,6 +399,50 @@ mod tests {
         assert_eq!((a.author.as_str(), a.summary.as_str(), a.path.as_str(), &a.parent), ("Ada", "first", "f.rs", &None));
         assert_eq!((bb.author.as_str(), bb.time), ("Bob Smith", 1700000100));
         assert_eq!(bb.parent, Some((A.into(), "dir/f with space.rs".into())));
+    }
+
+    #[test]
+    fn status_v2() {
+        let out = [
+            &format!("# branch.oid {A}"),
+            "# branch.head main",
+            "# branch.upstream origin/main",
+            "# branch.ab +1 -0",
+            &format!("1 .M N... 100644 100644 100644 {A} {A} sub/a file.txt"),
+            &format!("1 A. N... 000000 100644 100644 {A} {A} sub/new.rs"),
+            &format!("1 D. N... 100644 000000 000000 {A} {A} sub/gone.rs"),
+            &format!("2 R. N... 100644 100644 100644 {A} {A} R100 sub/to.rs"),
+            "sub/from.rs",
+            &format!("u UU N... 100644 100644 100644 100644 {A} {A} {A} sub/both.rs"),
+            "? sub/untracked dir/",
+            "? sub/x.log",
+            "? outside.txt",
+            "! sub/ignored.txt",
+            "",
+        ]
+        .join("\0");
+        let st = parse_status(&out, "sub/", "C:/r/sub");
+        assert_eq!(st.branch.as_deref(), Some("main"));
+        assert_eq!(st.head.as_deref(), Some(A));
+        let want = [
+            ("C:/r/sub/a file.txt", 'M'),
+            ("C:/r/sub/new.rs", 'A'),
+            ("C:/r/sub/gone.rs", 'D'),
+            ("C:/r/sub/to.rs", 'R'),
+            ("C:/r/sub/both.rs", 'C'),
+            ("C:/r/sub/untracked dir/", 'U'),
+            ("C:/r/sub/x.log", 'U'),
+        ];
+        let got: Vec<(&str, char)> = st.files.iter().map(|(p, c)| (p.as_str(), *c)).collect();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn status_v2_before_the_first_commit_and_detached() {
+        let st = parse_status("# branch.oid (initial)\0# branch.head main\0", "", "C:/r");
+        assert_eq!((st.branch.as_deref(), st.head), (Some("main"), None));
+        let st = parse_status(&format!("# branch.oid {A}\0# branch.head (detached)\0"), "", "C:/r");
+        assert_eq!(st.branch.as_deref(), Some("HEAD (no branch)"));
     }
 
     #[test]

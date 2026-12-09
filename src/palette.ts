@@ -25,6 +25,10 @@ let palMode: "file" | "symbol" | "command" | "location" | "line" = "file";
 /** Line mode: the tab whose (whole-file) lines are asked for */
 let palLineTab: Tab | null = null;
 let palSyms: { sym: Sym; idx: number[] }[] = [];
+/** The active file is still being parsed: its symbols come later (refreshSymbolPalette) */
+let palParsing = false;
+/** Symbols listed at most */
+const MAX_SYMBOLS = 300;
 let palCmds: { cmd: Command; idx: number[]; recent: boolean }[] = [];
 /** Location mode: every place offered, and those matching the query */
 let palLocAll: PaletteLoc[] = [];
@@ -124,6 +128,11 @@ function parsePaletteQuery() {
   return m ? { q: m[1], line: Number(m[2]) } : { q: raw, line: undefined };
 }
 
+/** The symbols of the active file are ready (parsed in the background): list them if they are asked for. */
+export function refreshSymbolPalette() {
+  if (paletteOpen() && palMode === "symbol") queryPalette();
+}
+
 export async function queryPalette() {
   if (palMode === "line") {
     palSeq++;
@@ -156,11 +165,14 @@ export async function queryPalette() {
     if (palMode !== "symbol" || !palOrigin) palOrigin = app.active ? captureLoc(app.active) : null;
     palMode = "symbol";
     const q = palInput.value.slice(1).trim();
-    const list = currentSymbols()
+    const syms = currentSymbols();
+    palParsing = !syms;
+    const list = (syms ?? [])
       .map((sym) => ({ sym, m: fuzzyMatch(q, sym.name) }))
       .filter((x): x is { sym: Sym; m: { score: number; idx: number[] } } => !!x.m);
     if (q) list.sort((a, b) => b.m.score - a.m.score);
-    palSyms = list.map((x) => ({ sym: x.sym, idx: x.m.idx }));
+    // the best ones only: a big data file can have many thousands of keys
+    palSyms = list.slice(0, MAX_SYMBOLS).map((x) => ({ sym: x.sym, idx: x.m.idx }));
     palSel = 0;
     renderPalette();
     return;
@@ -258,7 +270,8 @@ function renderPalette() {
   }
   if (palMode === "symbol") {
     if (!palSyms.length) {
-      palList.append(el("div", "pal-empty", app.active?.state ? "No matching symbols" : "Open a file to see its symbols"));
+      const note = !app.active?.state ? "Open a file to see its symbols" : palParsing ? "Parsing…" : "No matching symbols";
+      palList.append(el("div", "pal-empty", note));
       return;
     }
     // symbols have document lines; a page of a large file starts part way in

@@ -5,7 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorView } from "@codemirror/view";
 import { app, relPath, type Tab } from "./state";
 import { isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
-import { isExternal, previewTopLine, resolvePath, scrollPreviewToLine, scrollToAnchor } from "./markdown";
+import { isExternal, previewTopLine, resolvePath, scrollPreviewToLine, scrollToAnchor } from "./mdlinks";
 import { MODE_SETTING, PREVIEW_LABEL, renderRich } from "./rich";
 import { renderImage } from "./imageview";
 import { renderMedia } from "./mediaview";
@@ -95,7 +95,7 @@ export function renderMain(restore = true) {
       const sync = rich.kind === "markdown" ? syncLine : null;
       syncLine = null;
       const ctx = { signal: ctrl.signal, memo: (rich.memo ??= {}), showSource: (line: number) => showSourceAt(tab, line) };
-      renderRich(richEl, tab, tab.state!.doc.toString(), app.root, ctx)
+      renderRich(richEl, tab, tab.state!.doc, app.root, ctx)
         .catch((e) => {
           if (ctrl.signal.aborted) return;
           richEl.replaceChildren(el("div", "rich-error", `Could not show this file: ${e}`));

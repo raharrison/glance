@@ -3,12 +3,14 @@
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import type { Text } from "@codemirror/state";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightCode } from "@lezer/highlight";
 import { codeHighlighter, isDarkTheme } from "./theme";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { dirname, safeDecode, toast } from "./util";
+import { ID_PREFIX, isExternal, resolvePath } from "./mdlinks";
+import { toast } from "./util";
 
 const marked = new Marked({ gfm: true });
 
@@ -42,18 +44,6 @@ marked.use({
   ],
 });
 
-export const isMarkdown = (name: string) => /\.(md|markdown|mdown|mkd|mdx)$/i.test(name);
-
-/** True for "https:", "mailto:", "//host/..." etc, but not for Windows drive paths like "C:/". */
-export const isExternal = (href: string) =>
-  href.startsWith("//") || (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href));
-
-/**
- * Ids and names coming from the document get this prefix (like on GitHub), so they
- * can never collide with the app's own element ids (#palette, #welcome, ...).
- */
-export const ID_PREFIX = "user-content-";
-
 // Untrusted documents: no styling of the app, no forms, no scripts (DOMPurify's defaults).
 const PURIFY = {
   FORBID_TAGS: ["style", "form", "button", "textarea", "select", "dialog"],
@@ -69,22 +59,6 @@ purify.addHook("uponSanitizeAttribute", (node, data) => {
     data.keepAttr = false;
   }
 });
-
-export function resolvePath(fromFile: string, href: string, root: string | null): string {
-  const rel = safeDecode(href).replace(/\\/g, "/");
-  if (/^[a-z]:\//i.test(rel)) return rel;
-  const base = rel.startsWith("/") && root ? root : dirname(fromFile);
-  // keep the leading "//" of UNC paths (\\server\share)
-  const lead = base.startsWith("//") ? "//" : base.startsWith("/") ? "/" : "";
-  const out: string[] = [];
-  for (const p of [...base.split("/"), ...rel.split("/")]) {
-    if (p === "" || p === ".") continue;
-    if (p === "..") {
-      if (!(out.length === 1 && /^[a-z]:$/i.test(out[0]))) out.pop();
-    } else out.push(p);
-  }
-  return lead + out.join("/");
-}
 
 const slug = (s: string) =>
   s.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
@@ -130,11 +104,16 @@ function parseWithLines(text: string): string {
   return marked.parser(tokens);
 }
 
-export function renderMarkdown(container: HTMLElement, text: string, filePath: string, root: string | null) {
-  const raw = parseWithLines(text);
+/** Sanitized HTML of each document shown (parsing and sanitizing is most of the work) */
+const htmlCache = new WeakMap<Text, string>();
+
+/** Render markdown document `doc` of file `filePath` into `container`. */
+export function renderMarkdown(container: HTMLElement, doc: Text, filePath: string, root: string | null) {
+  let html = htmlCache.get(doc);
+  if (html === undefined) htmlCache.set(doc, (html = purify.sanitize(parseWithLines(doc.toString()), PURIFY)));
   const article = document.createElement("article");
   article.className = "markdown-body";
-  article.innerHTML = purify.sanitize(raw, PURIFY);
+  article.innerHTML = html;
   container.replaceChildren(article);
 
   const used = new Map<string, number>();
@@ -197,16 +176,6 @@ export function renderMarkdown(container: HTMLElement, text: string, filePath: s
   });
 }
 
-/** Scroll the rendered document to `#anchor` (a heading slug or an id / name in raw HTML). */
-export function scrollToAnchor(container: HTMLElement, anchor: string) {
-  const id = safeDecode(anchor);
-  for (const cand of new Set([id, id.toLowerCase()])) {
-    const v = CSS.escape(ID_PREFIX + cand);
-    const target = container.querySelector(`[id="${v}"], [name="${v}"]`);
-    if (target) return target.scrollIntoView({ block: "start" });
-  }
-}
-
 /** Fill maths placeholders with KaTeX (loaded the first time a document has maths). */
 async function renderMath(els: HTMLElement[]) {
   let katex: typeof import("katex").default;
@@ -255,40 +224,4 @@ async function renderDiagrams(codes: HTMLElement[]) {
       document.getElementById(`d${id}`)?.remove();
     }
   }
-}
-
-/** Markers of the source lines of the rendered blocks, top to bottom. */
-const lineMarks = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>("[data-line]")];
-
-/** The source line (fractional: part way through a block) at the top of the scrolled preview. */
-export function previewTopLine(container: HTMLElement): number | null {
-  const marks = lineMarks(container);
-  if (!marks.length) return null;
-  const top = container.scrollTop;
-  let i = -1;
-  while (i + 1 < marks.length && marks[i + 1].offsetTop <= top + 1) i++;
-  if (i < 0) return 1;
-  const a = marks[i];
-  const b = marks[i + 1];
-  const la = Number(a.dataset.line);
-  const lb = b ? Number(b.dataset.line) : la + 1;
-  const ya = a.offsetTop;
-  const yb = b ? b.offsetTop : container.scrollHeight;
-  return la + ((lb - la) * (top - ya)) / Math.max(1, yb - ya);
-}
-
-/** Scroll the preview so that source line `line` (fractional) is at the top. */
-export function scrollPreviewToLine(container: HTMLElement, line: number) {
-  const marks = lineMarks(container);
-  if (!marks.length) return;
-  let i = -1;
-  while (i + 1 < marks.length && Number(marks[i + 1].dataset.line) <= line) i++;
-  if (i < 0) { container.scrollTop = 0; return; }
-  const a = marks[i];
-  const b = marks[i + 1];
-  const la = Number(a.dataset.line);
-  const lb = b ? Number(b.dataset.line) : la + 1;
-  const ya = a.offsetTop;
-  const yb = b ? b.offsetTop : container.scrollHeight;
-  container.scrollTop = ya + ((yb - ya) * (line - la)) / Math.max(1, lb - la);
 }

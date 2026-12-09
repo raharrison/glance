@@ -6,40 +6,44 @@ import type { EditorState, Line } from "@codemirror/state";
 import type { Tree } from "@lezer/common";
 import { language, syntaxTree } from "@codemirror/language";
 import { highlightTree } from "@lezer/highlight";
-import { extractSymbols } from "./outline";
+import { extractSymbols, symbolsAround } from "./outline";
 import { codeHighlighter } from "./theme";
 import { lineOffset } from "./lineoffset";
 
 /** A scope: its first line, and the last line it covers (1-based) */
 type Scope = { line: number; end: number };
 
-const cache = new WeakMap<Tree, Scope[]>();
+const mdCache = new WeakMap<Tree, Scope[]>();
 
-/** Scopes of a document that span more than one line, outer ones before the ones inside them.
- *  From the syntax tree as far as it is parsed (never waiting for more): what is above the view is
- *  always parsed, and that is where the pinned lines come from. */
-function scopes(state: EditorState): Scope[] {
-  const tree = syntaxTree(state);
-  let list = cache.get(tree);
+/** Sections of a markdown document, in order: a heading's section runs up to the next heading of the
+ *  same or a higher level. From the syntax tree as far as it is parsed (never waiting for more): what
+ *  is above the view is always parsed, and that is where the pinned lines come from. */
+function mdScopes(state: EditorState, tree: Tree): Scope[] {
+  let list = mdCache.get(tree);
   if (list) return list;
   const doc = state.doc;
-  const md = state.facet(language)?.name === "markdown";
-  const syms = extractSymbols(state, md, tree);
-  if (md) {
-    // a heading's section runs up to the next heading of the same or a higher level
-    list = syms.map((h, i) => {
-      let j = i + 1;
-      while (j < syms.length && syms[j].depth > h.depth) j++;
-      return { line: h.line, end: j < syms.length ? syms[j].line - 1 : doc.lines };
-    });
-  } else {
-    list = syms.map((s) => ({ line: s.line, end: doc.lineAt(s.to).number }));
-  }
+  const syms = extractSymbols(state, true, tree);
+  list = syms.map((h, i) => {
+    let j = i + 1;
+    while (j < syms.length && syms[j].depth > h.depth) j++;
+    return { line: h.line, end: j < syms.length ? syms[j].line - 1 : doc.lines };
+  });
+  mdCache.set(tree, list);
+  return list;
+}
+
+/** Scopes around line `ln` that started on an earlier line, outermost first. Code looks only at the
+ *  syntax nodes containing the line (a walk of the whole tree is too slow for big files, and the
+ *  tree changes as the parser goes further). */
+function scopesAround(state: EditorState, ln: number): Scope[] {
+  const tree = syntaxTree(state);
+  const doc = state.doc;
+  let list: Scope[];
+  if (state.facet(language)?.name === "markdown") list = mdScopes(state, tree);
+  else list = symbolsAround(state, tree, doc.line(ln).from).map((s) => ({ line: s.line, end: doc.lineAt(s.to).number }));
   // several symbols on one line (`export const x = () => {`): one scope, the outer (first) one
   const seen = new Set<number>();
-  list = list.filter((s) => s.end > s.line && !seen.has(s.line) && seen.add(s.line));
-  cache.set(tree, list);
-  return list;
+  return list.filter((s) => s.line < ln && s.end >= ln && !seen.has(s.line) && seen.add(s.line));
 }
 
 /** The scopes to pin for the current scroll position, outermost first. */
@@ -47,14 +51,12 @@ function pinned(view: EditorView, max: number): Scope[] {
   const top = view.scrollDOM.scrollTop;
   const lh = view.defaultLineHeight;
   if (top < lh) return [];
-  const all = scopes(view.state);
-  if (!all.length) return [];
   // the pinned lines cover the top of the text: the line they are about is the one below them
   let n = 0;
   let chain: Scope[] = [];
   for (let k = 0; k <= max; k++) {
     const ln = view.state.doc.lineAt(view.lineBlockAtHeight(top + n * lh).from).number;
-    chain = all.filter((s) => s.line < ln && s.end >= ln).slice(0, max);
+    chain = scopesAround(view.state, ln).slice(0, max);
     if (chain.length === n) break;
     n = chain.length;
   }

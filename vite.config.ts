@@ -41,9 +41,36 @@ function materialIcons(): Plugin {
   };
 }
 
+/**
+ * main.ts imports the app (`./app`) only once the settings are in. A modulepreload link for the app
+ * chunk and what it imports lets the webview fetch and compile them meanwhile (build only).
+ */
+function preloadApp(): Plugin {
+  return {
+    name: "preload-app",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, ctx) {
+        const bundle = ctx.bundle;
+        if (!bundle) return;
+        const app = Object.values(bundle).find((c) => c.type === "chunk" && c.isDynamicEntry && c.name === "app");
+        if (!app || app.type !== "chunk") return;
+        // (not the entry: its script tag loads it already)
+        const files = [app.fileName, ...app.imports].filter((f) => !(bundle[f]?.type === "chunk" && bundle[f].isEntry));
+        return files.map((f) => ({
+          tag: "link",
+          attrs: { rel: "modulepreload", crossorigin: true, href: `/${f}` },
+          injectTo: "head" as const,
+        }));
+      },
+    },
+  };
+}
+
 export default defineConfig({
   clearScreen: false,
-  plugins: [materialIcons()],
+  plugins: [materialIcons(), preloadApp()],
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   build: { target: "es2022", chunkSizeWarningLimit: 5000 },
 });

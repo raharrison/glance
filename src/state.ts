@@ -87,7 +87,8 @@ export const app = {
   shownRich: null as Tab | null,
   indexReady: false,
   indexInfo: "",
-  /** Absolute path -> git status letter */
+  /** Absolute path -> git status letter. An untracked folder is one entry ("C:/r/dir/"); read
+   *  with `gitCode`, which counts what is inside it as untracked too. */
   gitFiles: new Map<string, string>(),
   gitBranch: null as string | null,
   /** Commit HEAD points at; null outside a repository or before the first commit */
@@ -95,6 +96,17 @@ export const app = {
   /** Sidebar search term, highlighted in files opened from the results */
   resultQuery: null as SearchQuery | null,
 };
+
+/** Git status letter of a file or folder in `files` (app.gitFiles): its own, or "U" inside a folder
+ *  git lists as untracked (git status names an untracked folder, not each file in it). */
+export function gitCode(files: Map<string, string>, path: string): string | undefined {
+  const own = files.get(path);
+  if (own) return own;
+  for (let i = path.lastIndexOf("/"); i > 0; i = path.lastIndexOf("/", i - 1)) {
+    if (files.get(path.slice(0, i + 1)) === "U") return "U";
+  }
+  return undefined;
+}
 
 const rootPrefix = () => (app.root!.endsWith("/") ? app.root! : app.root + "/");
 

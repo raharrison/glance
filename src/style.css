@@ -337,6 +337,7 @@ svg { display: block; }
 }
 .s-line:hover { background: var(--bg-hover); }
 .s-line.active { background: var(--bg-sel-strong); color: var(--fg-bright); }
+.s-line.s-more { color: var(--fg-dim); font-style: italic; }
 .s-line.active::before {
   content: "";
   position: absolute;
@@ -1026,8 +1027,13 @@ kbd {
 
 /* ================================================================ outline */
 
-#outline-list { flex: 1; overflow: auto; padding: 4px 0 20px; }
+#outline-list { flex: 1; overflow: auto; padding: 4px 0 20px; position: relative; }
+/* only the rows in view are in the page (outlineview.ts): each is placed by its index */
+.o-rows { position: relative; }
 .o-row {
+  position: absolute;
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
   gap: 7px;

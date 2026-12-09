@@ -60,7 +60,8 @@ window.addEventListener("mouseup", (e) => {
 // ------------------------------------------------------------------ live reload
 
 listen<{ paths: string[]; structure: boolean; git: boolean; rescan: boolean }>("fs-changed", ({ payload }) => {
-  if (payload.structure) tree.refresh();
+  // only the folders the changes are in (all of them when events were lost)
+  if (payload.structure) tree.refresh(payload.rescan ? undefined : payload.paths);
   if (payload.git) scheduleGit();
   const changed = new Set(payload.paths);
   for (const t of app.tabs) if (!t.rev && (payload.rescan || changed.has(t.path))) reloadTab(t);

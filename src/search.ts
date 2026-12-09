@@ -32,8 +32,29 @@ const HISTORY_MAX = 30;
 let searchId = Date.now();
 let searchTimer = 0;
 /** Per file: its rows, match count and the last line shown (to mark gaps between context blocks) */
-let groups = new Map<string, { list: HTMLElement; count: HTMLElement; n: number; last: number }>();
-let results: { row: HTMLElement; m: SearchMatch }[] = [];
+/** The results of one file. Its lines are put in the page as they are needed: when the group is
+ *  open, the first GROUP_LINES results, then more on request (a click on "more", or stepping to them). */
+type Group = {
+  el: HTMLElement; list: HTMLElement; count: HTMLElement; chev: HTMLElement; n: number; last: number;
+  open: boolean;
+  /** Matches (with their index in `results`, -1 for context lines) not drawn yet, in order */
+  pending: { m: SearchMatch; idx: number }[];
+  /** Results drawn, and how many may be */
+  drawn: number;
+  limit: number;
+  /** The "more results" row at the end, while there are pending ones */
+  more: HTMLElement | null;
+  /** Indexes in `results` of this file's results, in order */
+  items: number[];
+};
+let groups = new Map<string, Group>();
+/** Every result in order; `row` is null until it is drawn. `k` is its place in its file's results. */
+let results: { row: HTMLElement | null; m: SearchMatch; g: Group; k: number }[] = [];
+/** Files shown open as results arrive; the rest start closed (10,000 results would otherwise put
+ *  tens of thousands of elements in the page) */
+const OPEN_GROUPS = 50;
+/** Results of a file drawn when it opens, and at each "more" */
+const GROUP_LINES = 100;
 let activeResult = -1;
 let searchDir: string | null = null;
 
@@ -65,6 +86,7 @@ function clearSearch() {
   invoke("cancel_search", { id: searchId }).catch(() => {});
   groups = new Map();
   results = [];
+  shownOrder = null;
   activeResult = -1;
   sResults.replaceChildren();
   sStatus.textContent = "";
@@ -145,74 +167,132 @@ function renderSnippet(parent: HTMLElement, m: SearchMatch) {
 }
 
 function appendMatches(ms: SearchMatch[]) {
+  const touched = new Set<Group>();
   for (const m of ms) {
     let g = groups.get(m.path);
     if (!g) {
-      const group = el("div", "s-group");
+      const open = groups.size < OPEN_GROUPS;
+      const group = el("div", "s-group" + (open ? "" : " closed"));
       const head = el("div", "s-file");
-      const chev = el("span", "chev open");
+      const chev = el("span", "chev" + (open ? " open" : ""));
       chev.innerHTML = UI.chevron;
       const count = el("span", "count", "0");
       head.title = m.path;
       head.append(chev, iconImg(fileIcon(basename(m.path))), el("span", "fname", basename(m.path)), el("span", "fdir", dirname(m.path)), count);
-      head.onclick = () => { group.classList.toggle("closed"); chev.classList.toggle("open"); };
       const list = el("div", "s-lines");
       group.append(head, list);
       sResults.append(group);
-      g = { list, count, n: 0, last: 0 };
-      groups.set(m.path, g);
+      const gg: Group = { el: group, list, count, chev, n: 0, last: 0, open, pending: [], drawn: 0, limit: open ? GROUP_LINES : 0, more: null, items: [] };
+      head.onclick = () => setGroupOpen(gg, !gg.open);
+      groups.set(m.path, (g = gg));
     }
-    // with context lines, lines that don't follow on from the previous one start a new block
-    if (shownContext && g.last && m.line > g.last + 1) g.list.append(el("div", "s-gap"));
-    g.last = m.line;
-    const row = el("div", m.context ? "s-line s-ctx" : "s-line");
-    const txt = el("span", "s-text");
-    renderSnippet(txt, m);
-    row.append(el("span", "s-ln", String(m.line)), txt);
-    g.list.append(row);
-    if (m.context) {
-      // context lines open the file there, but are not results (F4 and the arrows skip them)
-      row.onclick = () => openFile(joinRoot(m.path), { line: m.line, focus: false });
-      row.ondblclick = () => openFile(joinRoot(m.path), { line: m.line, pin: true });
-      continue;
+    const idx = m.context ? -1 : results.length;
+    if (!m.context) {
+      results.push({ row: null, m, g, k: g.n });
+      g.items.push(idx);
+      g.n++;
+      shownOrder = null;
     }
-    const idx = results.length;
-    results.push({ row, m });
-    row.onclick = () => { selectResult(idx, false); sResults.focus(); };
-    row.ondblclick = () => selectResult(idx, true, true);
-    g.n++;
+    g.pending.push({ m, idx });
+    touched.add(g);
+  }
+  for (const g of touched) {
     g.count.textContent = String(g.n);
+    flushGroup(g);
   }
 }
 
+/** Draw the pending lines of a group up to its limit, and the "more" row if some are left. */
+function flushGroup(g: Group) {
+  g.more?.remove();
+  g.more = null;
+  let i = 0;
+  // (context lines come with the result they belong to)
+  while (i < g.pending.length && (g.pending[i].idx < 0 || g.drawn < g.limit)) {
+    const { m, idx } = g.pending[i++];
+    drawMatch(g, m, idx);
+    if (idx >= 0) g.drawn++;
+  }
+  g.pending.splice(0, i);
+  const left = g.n - g.drawn;
+  if (left > 0 && g.limit > 0) {
+    g.more = el("div", "s-line s-more", `${left.toLocaleString()} more ${left === 1 ? "result" : "results"}…`);
+    g.more.onclick = () => { g.limit += 1000; flushGroup(g); };
+    g.list.append(g.more);
+  }
+}
+
+/** Put a line of the results in the page. */
+function drawMatch(g: Group, m: SearchMatch, idx: number) {
+  // with context lines, lines that don't follow on from the previous one start a new block
+  if (shownContext && g.last && m.line > g.last + 1) g.list.append(el("div", "s-gap"));
+  g.last = m.line;
+  const row = el("div", m.context ? "s-line s-ctx" : "s-line");
+  const txt = el("span", "s-text");
+  renderSnippet(txt, m);
+  row.append(el("span", "s-ln", String(m.line)), txt);
+  g.list.append(row);
+  if (idx < 0) {
+    // context lines open the file there, but are not results (F4 and the arrows skip them)
+    row.onclick = () => openFile(joinRoot(m.path), { line: m.line, focus: false });
+    row.ondblclick = () => openFile(joinRoot(m.path), { line: m.line, pin: true });
+    return;
+  }
+  results[idx].row = row;
+  if (idx === activeResult) row.classList.add("active");
+  row.onclick = () => { selectResult(idx, false); sResults.focus(); };
+  row.ondblclick = () => selectResult(idx, true, true);
+}
+
+function setGroupOpen(g: Group, open: boolean) {
+  g.open = open;
+  if (open) {
+    g.limit = Math.max(g.limit, GROUP_LINES);
+    flushGroup(g);
+  }
+  g.el.classList.toggle("closed", !open);
+  g.chev.classList.toggle("open", open);
+}
+
+/** Indexes in `results` in the order they are listed: file by file. (Results arrive in the order
+ *  they are found, files searched side by side mixed together; F4 must not jump between files.) */
+let shownOrder: number[] | null = null;
+const listed = () => (shownOrder ??= [...groups.values()].flatMap((g) => g.items));
+
+/** Select the result `dir` steps from the active one in the list (the first or last if none is). */
+function stepResult(dir: number, focusEditor = false) {
+  const order = listed();
+  if (!order.length) return;
+  const at = activeResult < 0 ? (dir > 0 ? -1 : order.length) : order.indexOf(activeResult);
+  selectResult(order[(at + dir + order.length) % order.length], focusEditor);
+}
+
 function selectResult(i: number, focusEditor: boolean, pin = false) {
-  if (!results.length) return;
-  i = (i + results.length) % results.length;
-  results[activeResult]?.row.classList.remove("active");
+  if (!results[i]) return;
+  results[activeResult]?.row?.classList.remove("active");
   sResults.querySelector(".s-group.has-active")?.classList.remove("has-active");
   activeResult = i;
-  const { row, m } = results[i];
+  const { m, g, k } = results[i];
+  // stepping past the lines drawn so far draws more
+  if (!results[i].row) g.limit = Math.max(g.limit, k + GROUP_LINES);
+  setGroupOpen(g, true);
+  const row = results[i].row!;
   row.classList.add("active");
-  const group = row.closest(".s-group")!;
-  group.classList.add("has-active");
-  if (group.classList.contains("closed")) {
-    group.classList.remove("closed");
-    group.querySelector(".chev")?.classList.add("open");
-  }
+  g.el.classList.add("has-active");
   row.scrollIntoView({ block: "nearest" });
-  sStatus.dataset.pos = `${i + 1} / ${results.length}`;
+  sStatus.dataset.pos = `${listed().indexOf(i) + 1} / ${results.length}`;
   remember(sInput.value);
   openFile(joinRoot(m.path), { line: m.line, c0: m.col[0], c1: m.col[1], focus: focusEditor, pin });
 }
 
 /** F4 / Shift+F4 */
 export function nextResult(dir: 1 | -1) {
-  selectResult(activeResult + dir, false);
+  stepResult(dir);
 }
 
 sResults.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown") { e.preventDefault(); selectResult(activeResult + 1, false); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); selectResult(activeResult < 0 ? 0 : activeResult - 1, false); }
+  if (e.key === "ArrowDown") { e.preventDefault(); stepResult(1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); if (activeResult < 0) stepResult(1); else stepResult(-1); }
   else if (e.key === "Enter") { e.preventDefault(); if (activeResult >= 0) selectResult(activeResult, true, true); }
   else if (e.key === "Escape") { e.preventDefault(); sInput.focus(); }
 });
@@ -284,7 +364,7 @@ for (const input of [sInput, sFilter]) {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); remember(sInput.value); runSearch(); }
     else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); stepHistory(e.key === "ArrowUp" ? 1 : -1); }
-    else if (e.key === "ArrowDown" && results.length) { e.preventDefault(); sResults.focus(); selectResult(activeResult < 0 ? 0 : activeResult, false); }
+    else if (e.key === "ArrowDown" && results.length) { e.preventDefault(); sResults.focus(); if (activeResult < 0) stepResult(1); else selectResult(activeResult, false); }
     else if (e.key === "Escape" && isShown(app.active)) view.focus();
   });
 }
@@ -315,10 +395,7 @@ contextBtn.onclick = () => {
 onSetting("search.contextLines", () => { if (getState("searchContext")) runSearch(); });
 
 function setAllOpen(open: boolean) {
-  for (const g of sResults.querySelectorAll(".s-group")) {
-    g.classList.toggle("closed", !open);
-    g.querySelector(".chev")?.classList.toggle("open", open);
-  }
+  for (const g of groups.values()) setGroupOpen(g, open);
 }
 $("#search-collapse").innerHTML = UI.collapse;
 $("#search-collapse").onclick = () => setAllOpen(false);

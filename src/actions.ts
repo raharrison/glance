@@ -1,7 +1,7 @@
 // Every command of the app, with its keys. Menus and the palette look them up by id (commands.ts).
 import { openSearchPanel, gotoLine } from "@codemirror/search";
 import { command } from "./commands";
-import { app, relPath } from "./state";
+import { app, gitCode, relPath } from "./state";
 import { isShown, view } from "./editor";
 import { closeTab, closeTabs, cycleTab, keepOpen, setPinned, showPage, unpinned } from "./tabs";
 import { bookmarks, clearAllBookmarks, clearFileBookmarks, fileHasBookmarks, gotoBookmark, revealBookmarks, toggleBookmark } from "./bookmarks";
@@ -194,7 +194,7 @@ command({
 });
 command({
   id: "git.openChanges", category: "Git", title: "Open Changes",
-  when: () => inRepo() && !!app.active && !app.active.rev && app.gitFiles.has(app.active.path),
+  when: () => inRepo() && !!app.active && !app.active.rev && !!gitCode(app.gitFiles, app.active.path),
   run: () => openChange(app.active!.path, true),
 });
 command({ id: "git.nextChange", category: "Git", title: "Next Change", keys: ["Alt+F5"], when: editorShown, run: () => gotoChange(1) });

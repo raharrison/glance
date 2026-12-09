@@ -7,7 +7,7 @@
 
 ## Known limits (follow-ups)
 
-- [ ] Large files (over 50 MB, paged): find in file (`Ctrl+F`) only searches the shown page (project search covers
+- [ ] Large files (paged: over 10 MB, or 50 MB with a rendered view): find in file (`Ctrl+F`) only searches the shown page (project search covers
   the whole file); git markers and blame are off (git's line numbers are the whole file's)
 - [ ] Markdown / CSV / JSON files over 50 MB: the rendered view only shows the current page
 - [ ] Audio / video: only formats WebView2 plays (no MKV, AVI or HEVC); others show "Could not play this file"
@@ -26,6 +26,14 @@
   open; separate launches stay separate windows
 
 ## Done
+
+- [x] Pre-release review and performance pass: safer git (no fsmonitor, textconv or option-like revisions) and
+  editor launching; file reads off the main thread; rendered views keep what they parsed per file version
+  (JSON tree about 2x quicker to parse); outline parsed in the background, virtual outline list, sticky scroll
+  without full tree walks; git status lists untracked folders as folders (47k untracked files: 390 ms -> 50 ms);
+  only changed folders re-listed; growing files appended to instead of re-read; text paged from 10 MB; hidden
+  tabs unloaded after the 10 most recent; search, CSV table and hex view draw only what is needed;
+  markdown renderer loaded on first use
 
 - [x] Audio and video (the webview's player, streamed from disk, loop / speed, resumes where it was) and fonts
   (sample text at several sizes, character grid, names and glyph count from the font's tables)

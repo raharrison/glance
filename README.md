@@ -38,12 +38,13 @@ bookmarks.
   show a pin instead of the close button (click it to unpin), and are left open by middle-click and by
   Close Others / Close to the Right / Close All.
 - **Sessions**: each folder remembers its open and pinned tabs, cursor and scroll positions, expanded
-  folders, recently opened files and bookmarks. Restored tabs read their files only when first shown.
+  folders, recently opened files and bookmarks. Restored tabs read their files only when first shown, and
+  tabs not shown for a while (beyond the 10 most recent) let go of their text and read it again when shown.
 - **Back / forward** (Alt+Left / Alt+Right, mouse buttons 4 / 5) across files, line jumps and symbol picks.
   Ctrl+Shift+T reopens closed tabs where they were.
 - **Recent folders** on the welcome screen and in a menu on the folder name above the tree.
-- **Live reload**: files changed on disk reload in place (cursor, scroll and the find widget stay); the tree,
-  file index and git status follow.
+- **Live reload**: files changed on disk reload in place (cursor, scroll and the find widget stay); a file that
+  only grew at the end (a log) has just the new part read. The tree, file index and git status follow.
 
 ## Finding things
 
@@ -53,11 +54,13 @@ bookmarks.
 - **Search in files** (Ctrl+Shift+F): the ripgrep engine, streaming results, match case / whole word / regex.
   The second box filters files (`*.rs, src/**, !tests/`; `!` leaves out). The eye searches ignored files
   too, the context button shows lines around each result, Alt+Up / Alt+Down or the history button bring back
-  earlier searches. F4 / Shift+F4 step through results. Uses the selection if there is one. Right-click a
+  earlier searches. F4 / Shift+F4 step through results in the order they are listed. The first 50 files with results show open, each with
+  its first 100 results ("more results" shows the rest). Uses the selection if there is one. Right-click a
   folder in the tree to search only inside it.
 - **Find in file** (Ctrl+F) and **go to line** (Ctrl+G).
-- **Outline**: the symbols of the active file in the sidebar (headings for markdown), following the cursor.
-  Ctrl+Shift+O picks one.
+- **Outline**: the symbols of the active file in the sidebar (headings for markdown, keys for JSON and YAML
+  outside arrays), following the cursor. Ctrl+Shift+O picks one. Big files are parsed in the background
+  ("Parsing…").
 - **Go to definition** (F12, Ctrl+click, or the editor's right-click menu): finds lines that define the name
   across the folder by text, with no language server. The file's own definition wins unless it imports
   the name; several matches open a picker. Holding Ctrl underlines names under the pointer.
@@ -78,7 +81,7 @@ bookmarks.
 | Audio (MP3, WAV, OGG, Opus, FLAC, M4A, AAC) and video (MP4, M4V, WebM, OGV, MOV) | The webview's player, streamed from disk (any size), with loop and speed controls and the length and size of the file. Switching tabs and back resumes where it was |
 | Fonts (TTF, OTF, WOFF, WOFF2) | Sample text at sizes from 12 to 96 px (type your own), a grid of letters, digits, punctuation and accented characters, and for TTF / OTF the family, style, version, designer and glyph count |
 | Binary files | Hex view of any size (offset, bytes, text), read a chunk at a time as you scroll; Go to offset; "Open as text" |
-| Text over 50 MB | Shown in pages of about 2 MB cut at line breaks, numbered as in the whole file. Alt+PageUp / Alt+PageDown change page; go to line, search results, bookmarks, back / forward and sessions move between pages |
+| Text over 10 MB (50 MB for markdown, JSON, YAML and CSV, whose rendered views need the whole file) | Shown in pages of about 2 MB cut at line breaks, numbered as in the whole file. Alt+PageUp / Alt+PageDown change page; go to line, search results, bookmarks, back / forward and sessions move between pages |
 
 **Follow mode** (tail -f): keeps the end of a growing file in view, checking it every second, so it also
 works in ignored folders. Turn it on from the command palette or the Follow button on .log files. Any file
@@ -86,7 +89,8 @@ whose end is in view stays at its end when it grows.
 
 ## Git
 
-- File tree and tabs show each file's status; the status bar shows the branch.
+- File tree and tabs show each file's status; the status bar shows the branch. A new folder git does not
+  track yet is listed as one entry, and everything in it shows as untracked.
 - The gutter marks added, modified and deleted lines against HEAD. Alt+F5 / Shift+Alt+F5 go to the next /
   previous change.
 - The diff button in the breadcrumb bar (or the editor menu) shows a working file's changes against HEAD
@@ -195,8 +199,9 @@ Frontend (`src`):
   status bar, welcome screen), `editor.ts` (the single CodeMirror view; each text tab owns an EditorState).
 - Sidebar: `sidebar.ts`, `tree.ts` (virtualised file tree), `search.ts`, `outline.ts` + `outlineview.ts`,
   `gitview.ts`, `bookmarks.ts`.
-- Viewers: `markdown.ts`, `rich.ts` (rendered view kinds), `datatree.ts` (JSON / YAML), `table.ts` (CSV),
-  `imageview.ts`, `mediaview.ts`, `fontview.ts`, `hexview.ts`, `pager.ts` (large files), `follow.ts`.
+- Viewers: `markdown.ts` (loaded with the first preview), `mdlinks.ts` (markdown links and positions),
+  `rich.ts` (rendered view kinds), `datatree.ts` (JSON / YAML), `table.ts` (CSV), `imageview.ts`,
+  `mediaview.ts`, `fontview.ts`, `hexview.ts`, `pager.ts` (large files), `follow.ts`.
 - Editor extensions: `find.ts` (find widget, jump and result highlights), `indentguides.ts`, `sticky.ts`,
   `gitgutter.ts`, `bookmarkgutter.ts`, `gitblame.ts`, `deflink.ts` (Ctrl+hover links), `lineoffset.ts`
   (line numbers of a page), `fastscroll.ts`.

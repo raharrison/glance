@@ -18,7 +18,12 @@ mod search;
 mod store;
 mod watch;
 
+/// Text files read whole at most; bigger ones are paged (pages.rs). Files with a rendered view (JSON
+/// tree, CSV table, markdown) need all of their text for it, so they have the larger limit.
 pub(crate) const MAX_TEXT_BYTES: u64 = 50 * 1024 * 1024;
+/// Other text files are paged from this size: a whole 20 MB file costs ~115 MB of memory while its
+/// tab is open, and reading, highlighting and live reloads get slow.
+const PAGED_TEXT_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 30 * 1024 * 1024;
 
 #[derive(Default)]
@@ -31,6 +36,8 @@ pub struct AppState {
     root_gen: AtomicU64,
     /// Id of the newest search; older searches stop when they see a different value.
     search_gen: AtomicU64,
+    /// Id of the newest go-to-definition walk; older walks stop when they see a different value.
+    defs_gen: AtomicU64,
     /// Also serialises `open_root` calls.
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
 }
@@ -260,13 +267,15 @@ fn decode_utf16(bytes: &[u8], le: bool) -> (String, bool) {
 }
 
 #[tauri::command]
-async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
-    tauri::async_runtime::spawn_blocking(move || read_file_blocking(Path::new(&path), force))
+async fn read_file(path: String, force: bool, whole: Option<bool>) -> Result<FileContent, String> {
+    let max = if whole == Some(true) { MAX_TEXT_BYTES } else { PAGED_TEXT_BYTES };
+    tauri::async_runtime::spawn_blocking(move || read_file_blocking(Path::new(&path), force, max))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn read_file_blocking(p: &Path, force: bool) -> Result<FileContent, String> {
+/// The file as the viewer for it needs it; text over `max` bytes is left to be paged.
+fn read_file_blocking(p: &Path, force: bool, max: u64) -> Result<FileContent, String> {
     let size = std::fs::metadata(p).map_err(|e| e.to_string())?.len();
     let ext = p
         .extension()
@@ -293,14 +302,14 @@ fn read_file_blocking(p: &Path, force: bool) -> Result<FileContent, String> {
 
     // Never read a huge file whole, even when forced ("Open as text" on a binary file that has
     // grown since): a forced one is paged as text instead.
-    if size > MAX_TEXT_BYTES {
+    if size > max {
         let binary = !force && pages::looks_binary(p).map_err(|e| e.to_string())?;
         return Ok(FileContent::Large { size, binary });
     }
     // capped too: the file may have grown since `metadata`
     let mut bytes = Vec::with_capacity(size as usize);
     std::fs::File::open(p)
-        .and_then(|f| f.take(MAX_TEXT_BYTES).read_to_end(&mut bytes))
+        .and_then(|f| f.take(max).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
     Ok(decode_text(bytes, size, force))
 }
@@ -336,7 +345,11 @@ pub(crate) fn decode_text(mut bytes: Vec<u8>, size: u64, force: bool) -> FileCon
 /// Which of `paths` (absolute) are existing files. Used to drop vanished files from a restored session.
 #[tauri::command]
 async fn paths_exist(paths: Vec<String>) -> Vec<bool> {
-    paths.iter().map(|p| Path::new(p).is_file()).collect()
+    let n = paths.len();
+    // (a file on a network share that went away can take seconds to tell)
+    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|p| Path::new(p).is_file()).collect())
+        .await
+        .unwrap_or_else(|_| vec![true; n])
 }
 
 // ---------------------------------------------------------------- app

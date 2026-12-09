@@ -1,5 +1,6 @@
 // JSON / JSONC / YAML as a collapsible tree. Children are only built when a node is opened (and
 // then in chunks), so big files stay quick. Double-click or Enter shows the node in the source.
+import type { Text } from "@codemirror/state";
 import type { RichContext } from "./rich";
 import { copyText, el } from "./util";
 import { UI } from "./icons";
@@ -24,12 +25,12 @@ export function parseJson(text: string): DNode {
 
   const ws = () => {
     for (;;) {
-      const c = text[i];
-      if (c === " " || c === "\t" || c === "\n" || c === "\r") i++;
-      else if (c === "/" && text[i + 1] === "/") {
+      const c = text.charCodeAt(i);
+      if (c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09) i++;
+      else if (c === 0x2f && text[i + 1] === "/") {
         const e = text.indexOf("\n", i);
         i = e < 0 ? text.length : e + 1;
-      } else if (c === "/" && text[i + 1] === "*") {
+      } else if (c === 0x2f && text[i + 1] === "*") {
         const e = text.indexOf("*/", i + 2);
         if (e < 0) fail("Unclosed comment");
         i = e + 2;
@@ -39,14 +40,25 @@ export function parseJson(text: string): DNode {
 
   const str = (): string => {
     const start = i++;
+    // most strings have no escapes: those are sliced out as they are, the rest left to JSON.parse
+    // (several times quicker than JSON.parse for every string in a big file)
+    let plain = true;
     for (;;) {
-      const c = text[i];
-      if (c === undefined) fail("Unclosed string");
-      if (c === "\\") i += 2;
-      else if (c === '"') break;
-      else i++;
+      const c = text.charCodeAt(i);
+      if (c === 0x22) break; // "
+      if (c === 0x5c) { // backslash
+        plain = false;
+        i += 2;
+      } else if (c < 0x20 || c !== c) {
+        // NaN (c !== c): the end of the text
+        if (c !== c) fail("Unclosed string");
+        // control characters (a line break) are not allowed in strings: JSON.parse reports them
+        plain = false;
+        i++;
+      } else i++;
     }
     i++;
+    if (plain) return text.slice(start + 1, i - 1);
     try {
       return JSON.parse(text.slice(start, i));
     } catch {
@@ -164,22 +176,6 @@ const childPath = (parent: string, key: string | number) =>
 
 type Item = { node: DNode; path: string; depth: number; row: HTMLElement; kids?: HTMLElement; shown: number; open: boolean };
 
-/** Line (1-based) of an offset, from a list of line starts. */
-function lineFinder(text: string) {
-  const starts = [0];
-  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
-  return (pos: number) => {
-    let lo = 0;
-    let hi = starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (starts[mid] <= pos) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo + 1;
-  };
-}
-
 function summary(n: DNode): string {
   const len = n.entries!.length;
   if (n.kind === "array") return `[${len} ${len === 1 ? "item" : "items"}]`;
@@ -224,19 +220,35 @@ function errorView(container: HTMLElement, title: string, detail: string, line: 
   container.replaceChildren(box);
 }
 
-export async function renderTree(container: HTMLElement, text: string, name: string, ctx: RichContext) {
-  const lineOf = lineFinder(text);
-  const yaml = isYaml(name);
-  let root: DNode;
+/** What each document shown parsed to (as YAML or as JSON), or why it did not */
+const parsed = new WeakMap<Text, { yaml: boolean; root: DNode | ParseError }>();
+
+async function parseDoc(doc: Text, yaml: boolean): Promise<DNode | ParseError> {
+  const hit = parsed.get(doc);
+  if (hit?.yaml === yaml) return hit.root;
+  let root: DNode | ParseError;
   try {
+    const text = doc.toString();
     root = yaml ? await parseYaml(text) : parseJson(text);
   } catch (e) {
-    if (ctx.signal.aborted) return;
     if (!(e instanceof ParseError)) throw e;
-    const line = lineOf(e.pos);
-    return errorView(container, `Not valid ${yaml ? "YAML" : "JSON"}`, `Line ${line}: ${e.message}`, line, ctx);
+    root = e;
   }
+  parsed.set(doc, { yaml, root });
+  return root;
+}
+
+/** Render JSON or YAML document `doc` (of a file called `name`) as a tree into `container`. */
+export async function renderTree(container: HTMLElement, doc: Text, name: string, ctx: RichContext) {
+  // (offsets in the parsed text are document positions: `toString` joins lines with "\n" as the document counts them)
+  const lineOf = (pos: number) => doc.lineAt(Math.max(0, Math.min(pos, doc.length))).number;
+  const yaml = isYaml(name);
+  const root = await parseDoc(doc, yaml);
   if (ctx.signal.aborted) return;
+  if (root instanceof ParseError) {
+    const line = lineOf(root.pos);
+    return errorView(container, `Not valid ${yaml ? "YAML" : "JSON"}`, `Line ${line}: ${root.message}`, line, ctx);
+  }
 
   // what was open and selected the last time this tab showed its tree
   const fresh = !ctx.memo.tree;

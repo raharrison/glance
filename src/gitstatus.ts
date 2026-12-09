@@ -60,7 +60,10 @@ export async function refreshGit() {
   renderTabs();
   updateStatus();
   for (const t of app.tabs) {
-    updateTabGit(t);
+    // only the tab in view asks git for its changed lines now; the others when they are next shown
+    // (every save in a burst of changes would otherwise run git diff for every open file)
+    if (t === app.active) updateTabGit(t);
+    else staleHunks.add(t);
     // a commit, checkout or reset: the diff compares with a different HEAD now
     if (headMoved && t.diff) refreshDiff(t);
   }
@@ -69,8 +72,17 @@ export async function refreshGit() {
   renderGitView();
 }
 
+/** Tabs whose changed-line markers may be out of date */
+const staleHunks = new WeakSet<Tab>();
+
+/** Refresh the changed-line markers of a tab being shown if git changed since it was last shown. */
+export function ensureTabGit(t: Tab | null) {
+  if (t && staleHunks.has(t)) updateTabGit(t);
+}
+
 /** Refresh the changed-line markers of a tab. */
 export async function updateTabGit(t: Tab) {
+  staleHunks.delete(t);
   // a page of a large file: git's line numbers are the whole file's
   if (!t.state || t.rev || t.page) return;
   const version = t.version;

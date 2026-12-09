@@ -1,5 +1,6 @@
 // CSV / TSV as a table. Only the rows in view are in the page, so files with many rows scroll
 // smoothly. Click a header to sort; double-click a row to see it in the source.
+import type { Text } from "@codemirror/state";
 import type { RichContext } from "./rich";
 import { el } from "./util";
 
@@ -82,6 +83,8 @@ const DELIM_NAME: Record<string, string> = { ",": "comma", ";": "semicolon", "\t
 const ROW_H = 26;
 /** Rows rendered above and below the visible ones */
 const OVERSCAN = 20;
+/** Tables with more columns than this only draw the columns in view */
+const WIDE = 50;
 /** Characters of a cell put in the page (the full text is in its tooltip) */
 const CELL_MAX = 300;
 
@@ -94,9 +97,18 @@ export function cellNumber(s: string): number {
   return Number(THOUSANDS.test(t) ? t.replace(/,/g, "") : t);
 }
 
-export function renderTable(container: HTMLElement, text: string, name: string, ctx: RichContext) {
-  const delim = sniffDelimiter(text, name);
-  const csv = parseCsv(text, delim);
+/** What each document shown parsed to, and the name it was parsed under (the delimiter can depend on it) */
+const parsed = new WeakMap<Text, { name: string; delim: string; csv: Csv }>();
+
+/** Render CSV / TSV document `doc` (of a file called `name`) as a table into `container`. */
+export function renderTable(container: HTMLElement, doc: Text, name: string, ctx: RichContext) {
+  let hit = parsed.get(doc);
+  if (hit?.name !== name) {
+    const text = doc.toString();
+    const delim = sniffDelimiter(text, name);
+    parsed.set(doc, (hit = { name, delim, csv: parseCsv(text, delim) }));
+  }
+  const { delim, csv } = hit;
   const cols = csv.rows.reduce((m, r) => Math.max(m, r.length), 0);
   // sort and header row as they were the last time this tab showed its table
   const memo = (ctx.memo.table ??= { sortCol: -1, sortDir: 1, header: csv.rows.length > 1 });
@@ -190,17 +202,36 @@ export function renderTable(container: HTMLElement, text: string, name: string, 
     info.textContent = `${n.toLocaleString()} ${n === 1 ? "row" : "rows"} × ${cols} ${cols === 1 ? "column" : "columns"}  ·  ${DELIM_NAME[delim]}-separated`;
   }
 
-  /** Rows `from:to` of `order` are in the page */
+  // left edge of each column; a wide table only draws the columns in view
+  const colX: number[] = [];
+  for (let c = 0, x = numW; c < cols; x += widths[c++]) colX.push(x);
+  /** Columns in view (and a couple either side), all of them for a table this narrow or less */
+  function columnsInView(): [number, number] {
+    if (cols <= WIDE) return [0, cols];
+    // the number column stays over the left edge
+    const left = container.scrollLeft + numW;
+    const right = container.scrollLeft + container.clientWidth;
+    let a = 0;
+    while (a < cols - 1 && colX[a] + widths[a] <= left) a++;
+    let b = a;
+    while (b < cols && colX[b] < right) b++;
+    return [Math.max(0, a - 2), Math.min(cols, b + 2)];
+  }
+
+  /** Rows `from:to` of `order` and the columns drawn */
   let shown = "";
   /** Put the rows in view (and a few around them) in the page. */
   function renderRows(force = false) {
-    body.style.height = `${order.length * ROW_H}px`;
     const top = container.scrollTop - body.offsetTop;
     const from = Math.max(0, Math.floor(top / ROW_H) - OVERSCAN);
     const to = Math.min(order.length, Math.ceil((top + container.clientHeight) / ROW_H) + OVERSCAN);
-    if (!force && shown === `${from}:${to}`) return;
-    shown = `${from}:${to}`;
+    const [c0, c1] = columnsInView();
+    const key = `${from}:${to}:${c0}:${c1}`;
+    if (!force && shown === key) return;
+    shown = key;
     win.style.transform = `translateY(${from * ROW_H}px)`;
+    // only some columns: each cell is placed in its own column of the grid
+    const place = c0 > 0 || c1 < cols;
     const frag = document.createDocumentFragment();
     for (let k = from; k < to; k++) {
       const idx = order[k];
@@ -208,27 +239,34 @@ export function renderTable(container: HTMLElement, text: string, name: string, 
       const row = el("div", "tb-row" + (idx === selected ? " sel" : ""));
       row.dataset.idx = String(idx);
       row.append(el("div", "tb-cell tb-num", String(idx - first() + 1)));
-      for (let c = 0; c < cols; c++) {
+      for (let c = c0; c < c1; c++) {
         const v = r[c] ?? "";
-        row.append(el("div", "tb-cell" + (numeric[c] ? " right" : ""), v.length > CELL_MAX ? v.slice(0, CELL_MAX) + "…" : v));
+        const cell = el("div", "tb-cell" + (numeric[c] ? " right" : ""), v.length > CELL_MAX ? v.slice(0, CELL_MAX) + "…" : v);
+        cell.dataset.c = String(c);
+        if (place) cell.style.gridColumn = String(c + 2);
+        row.append(cell);
       }
       frag.append(row);
     }
     win.replaceChildren(frag);
   }
 
+  let raf = 0;
+  const scheduleRows = () => { raf ||= requestAnimationFrame(() => { raf = 0; renderRows(); }); };
+
   function refresh() {
     sortRows();
     renderHead();
+    body.style.height = `${order.length * ROW_H}px`;
     renderRows(true);
   }
 
   refresh();
-  container.addEventListener("scroll", () => renderRows(), { passive: true, signal: ctx.signal });
+  container.addEventListener("scroll", scheduleRows, { passive: true, signal: ctx.signal });
   // also renders once the view is laid out (it may be hidden or sized 0 right now)
   const ro = new ResizeObserver(() => renderRows(true));
   ro.observe(container);
-  ctx.signal.addEventListener("abort", () => ro.disconnect());
+  ctx.signal.addEventListener("abort", () => { ro.disconnect(); cancelAnimationFrame(raf); });
 
   headerBtn.onclick = () => {
     memo.header = !memo.header;
@@ -252,7 +290,7 @@ export function renderTable(container: HTMLElement, text: string, name: string, 
     const cell = (e.target as HTMLElement).closest<HTMLElement>(".tb-cell");
     const row = cell?.parentElement;
     if (!cell || !row || cell.title || cell.classList.contains("tb-num")) return;
-    const v = csv.rows[Number(row.dataset.idx)][[...row.children].indexOf(cell) - 1] ?? "";
+    const v = csv.rows[Number(row.dataset.idx)][Number(cell.dataset.c)] ?? "";
     if (cell.scrollWidth > cell.clientWidth || v.length > CELL_MAX) cell.title = v.slice(0, 5000);
   });
 }

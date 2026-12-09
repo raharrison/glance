@@ -240,8 +240,9 @@ fn hit(path: &str, lnum: u64, line: &str, cls: &Classifier) -> Option<DefHit> {
     })
 }
 
-/// Every line under `root` that looks like it defines `name`, sorted by path and line.
-pub(crate) fn search_defs(root: &Path, name: &str) -> Result<Vec<DefHit>, String> {
+/// Every line under `root` that looks like it defines `name`, sorted by path and line. The walk
+/// stops early (with what it found so far) once `stop` returns true.
+pub(crate) fn search_defs(root: &Path, name: &str, stop: &(dyn Fn() -> bool + Sync)) -> Result<Vec<DefHit>, String> {
     if !valid_name(name) {
         return Ok(Vec::new());
     }
@@ -259,7 +260,7 @@ pub(crate) fn search_defs(root: &Path, name: &str) -> Result<Vec<DefHit>, String
         let (cls, matcher, hits, full) = (cls.clone(), matcher.clone(), hits.clone(), full.clone());
         let mut searcher = SearcherBuilder::new().binary_detection(BinaryDetection::quit(0)).line_number(true).build();
         Box::new(move |r| {
-            if full.load(SeqCst) {
+            if full.load(SeqCst) || stop() {
                 return WalkState::Quit;
             }
             let Ok(e) = r else { return WalkState::Continue };
@@ -302,7 +303,10 @@ pub(crate) fn search_defs(root: &Path, name: &str) -> Result<Vec<DefHit>, String
 #[tauri::command]
 pub(crate) async fn find_definitions(state: St<'_>, name: String) -> Result<Vec<DefHit>, String> {
     let root = read(&state.root).clone().ok_or("No folder open")?;
-    tauri::async_runtime::spawn_blocking(move || search_defs(&root, &name))
+    // a newer request (F12 pressed again) stops this walk: in a huge folder they would pile up
+    let my = state.defs_gen.fetch_add(1, SeqCst) + 1;
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || search_defs(&root, &name, &|| st.defs_gen.load(SeqCst) != my))
         .await
         .map_err(|e| e.to_string())?
 }
