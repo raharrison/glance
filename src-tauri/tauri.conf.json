@@ -35,12 +35,6 @@
         "form-action": "'none'",
         "base-uri": "'none'"
       },
-      "assetProtocol": {
-        "enable": true,
-        "scope": [
-          "**"
-        ]
-      },
       "devCsp": {
         "default-src": "'self'",
         "script-src": "'self'",

@@ -112,6 +112,10 @@ const rootPrefix = () => (app.root!.endsWith("/") ? app.root! : app.root + "/");
 
 export const joinRoot = (rel: string) => rootPrefix() + rel;
 
+/** True if `p` is inside the open folder (Windows paths: letter case does not matter). */
+export const inRoot = (p: string) =>
+  !!app.root && p.toLowerCase().startsWith(rootPrefix().toLowerCase());
+
 export const relPath = (p: string) => {
   if (!app.root) return p;
   const pre = rootPrefix();

@@ -774,6 +774,11 @@ kbd {
 }
 .markdown-body hr { height: 2px; border: 0; background: var(--border-soft); margin: 24px 0; }
 .markdown-body img { max-width: 100%; border-radius: 4px; }
+/* a remote image left out (markdown.remoteContent off): its alt text in a dashed box */
+.markdown-body img.remote-blocked {
+  display: inline-block; padding: 1px 6px; border: 1px dashed var(--border);
+  color: var(--fg-faint); font-size: 0.85em; cursor: help;
+}
 .markdown-body code {
   font-family: var(--mono);
   font-size: 0.86em;

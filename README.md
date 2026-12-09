@@ -73,7 +73,7 @@ bookmarks.
 | File | How it shows |
 |---|---|
 | Code and text | CodeMirror with highlighting for every language it knows, folding, bracket matching, indent guides, sticky scroll (the enclosing functions and sections stay pinned at the top), minimap, optional whitespace and word wrap. UTF-8 and UTF-16 (with a byte order mark); lossy decoding is shown in the status bar |
-| Markdown | Rendered preview with local images, relative links, highlighted code blocks, Mermaid diagrams and KaTeX maths (both loaded only when a document uses them). Preview and source keep the same place when you switch (Ctrl+Shift+V); the outline follows the preview |
+| Markdown | Rendered preview with local images (remote images only with `markdown.remoteContent`), relative links, highlighted code blocks, Mermaid diagrams and KaTeX maths (both loaded only when a document uses them). Preview and source keep the same place when you switch (Ctrl+Shift+V); the outline follows the preview |
 | JSON, JSONC, YAML | Source, or a collapsible tree (arrow keys; Enter or double-click shows a node in the source; the bar copies a node's path) |
 | CSV, TSV | A table: click a header to sort, double-click a row to see it in the source; only the rows in view are drawn |
 | Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, SVG) | Mouse wheel zooms around the pointer, drag pans, double-click switches between fit and 1:1; keys 0 / 1 / + / -. SVG files can show their source |
@@ -82,6 +82,9 @@ bookmarks.
 | Fonts (TTF, OTF, WOFF, WOFF2) | Sample text at sizes from 12 to 96 px (type your own), a grid of letters, digits, punctuation and accented characters, and for TTF / OTF the family, style, version, designer and glyph count |
 | Binary files | Hex view of any size (offset, bytes, text), read a chunk at a time as you scroll; Go to offset; "Open as text" |
 | Text over 10 MB (50 MB for markdown, JSON, YAML and CSV, whose rendered views need the whole file) | Shown in pages of about 2 MB cut at line breaks, numbered as in the whole file. Alt+PageUp / Alt+PageDown change page; go to line, search results, bookmarks, back / forward and sessions move between pages |
+
+Images, PDFs, audio and video are read straight from disk, and only from inside the open folder: a file
+outside it (opened from a link, say) shows a note instead, and a markdown preview leaves such images out.
 
 **Follow mode** (tail -f): keeps the end of a growing file in view, checking it every second, so it also
 works in ignored folders. Turn it on from the command palette or the Follow button on .log files. Any file
@@ -101,6 +104,10 @@ whose end is in view stays at its end when it grows.
   the short hash on the tab.
 - **Inline blame**: who last changed the cursor line, when, and the commit message, at the end of the line.
   Click it to open that commit's version. Setting `git.blame`.
+
+A folder may come from anywhere, so git runs without the repository's fsmonitor hook, textconv filters or
+option-like revisions. Git itself (2.35.2 and later) refuses a repository owned by another user, and then
+the folder simply shows no git information (`safe.directory` in your own git config can allow one).
 
 ## Keys
 
@@ -159,6 +166,7 @@ not write to it.
 | `editor.fastScrollSensitivity` | 5 | Ctrl+wheel speed |
 | `tabs.preview` | on | Preview tabs |
 | `markdown.defaultView` / `tree.defaultView` / `table.defaultView` | preview / source / preview | How markdown, JSON / YAML and CSV files open |
+| `markdown.remoteContent` | off | Load images, audio and video that markdown previews link from the internet |
 | `search.contextLines` | 2 | Lines around each search result |
 | `git.blame` | on | Inline blame |
 | `external.editor` | first found | Editor for Ctrl+E: VS Code, Cursor, Windsurf, Zed, Sublime Text or Notepad++ |
@@ -182,6 +190,7 @@ keep all of them in another folder, e.g. for test runs.
 Backend (`src-tauri/src`):
 
 - `lib.rs`: commands, folder listing, file index, file reading (which viewer a file gets), app setup.
+- `assets.rs`: the `asset:` protocol (images, PDFs, media from disk, with byte ranges), for the open folder only.
 - `search.rs`: fuzzy file find (nucleo) and content search (grep crates, file filters, context lines).
 - `defs.rs`: go to definition by text. `pages.rs`: page index and byte ranges of large files, hex reads.
 - `git.rs`: status, diff hunks, file versions, log and blame. `watch.rs`: file watcher (live reload).

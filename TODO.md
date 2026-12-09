@@ -27,6 +27,9 @@
 
 ## Done
 
+- [x] Release decisions: remote images in markdown previews behind a setting (off by default; Mermaid labels
+  too); images, PDFs and media served from the open folder only (own asset protocol instead of Tauri's
+  `**` scope); repositories owned by another user left to git's own ownership check
 - [x] Pre-release review and performance pass: safer git (no fsmonitor, textconv or option-like revisions) and
   editor launching; file reads off the main thread; rendered views keep what they parsed per file version
   (JSON tree about 2x quicker to parse); outline parsed in the background, virtual outline list, sticky scroll

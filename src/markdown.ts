@@ -11,6 +11,7 @@ import { codeHighlighter, isDarkTheme } from "./theme";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ID_PREFIX, isExternal, resolvePath } from "./mdlinks";
 import { toast } from "./util";
+import { setting } from "./settings";
 
 const marked = new Marked({ gfm: true });
 
@@ -58,7 +59,36 @@ purify.addHook("uponSanitizeAttribute", (node, data) => {
   if (data.attrName === "class" && !(node.nodeName === "CODE" && /^language-[\w+#.-]+$/.test(data.attrValue))) {
     data.keepAttr = false;
   }
+  if (!allowRemote && loadsRemote(node.nodeName, data.attrName, data.attrValue)) {
+    data.keepAttr = false;
+    if (node.nodeName === "IMG" && data.attrName === "src") node.setAttribute("data-remote-src", data.attrValue);
+  }
 });
+
+/** Whether remote images and media load (the `markdown.remoteContent` setting, read per render) */
+let allowRemote = false;
+
+/** Attributes that make the webview fetch a URL as the page shows (links only load when clicked) */
+const FETCH_ATTRS = new Set(["src", "srcset", "poster", "background", "href", "xlink:href", "data"]);
+
+/** True if attribute `attr` of element `tag` would fetch something from another server. */
+export function loadsRemote(tag: string, attr: string, value: string): boolean {
+  const a = attr.toLowerCase();
+  if (!FETCH_ATTRS.has(a)) return false;
+  if ((a === "href" || a === "xlink:href") && /^a(rea)?$/i.test(tag)) return false;
+  // srcset: comma-separated "url size" candidates
+  const urls = a === "srcset" ? value.split(",").map((c) => c.trim().split(/\s+/)[0]) : [value.trim()];
+  return urls.some((u) => isExternal(u) && !/^data:/i.test(u));
+}
+
+/** Drop what would load from other servers in `root` (an inert template's content: nothing has loaded). */
+function stripRemote(root: DocumentFragment) {
+  for (const node of root.querySelectorAll("*")) {
+    for (const { name, value } of [...node.attributes]) {
+      if (loadsRemote(node.nodeName, name, value)) node.removeAttribute(name);
+    }
+  }
+}
 
 const slug = (s: string) =>
   s.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
@@ -104,13 +134,16 @@ function parseWithLines(text: string): string {
   return marked.parser(tokens);
 }
 
-/** Sanitized HTML of each document shown (parsing and sanitizing is most of the work) */
-const htmlCache = new WeakMap<Text, string>();
+/** Sanitized HTML of each document shown (parsing and sanitizing is most of the work), with remote
+ *  content allowed (`true`) and not (`false`) */
+const htmlCache = { true: new WeakMap<Text, string>(), false: new WeakMap<Text, string>() };
 
 /** Render markdown document `doc` of file `filePath` into `container`. */
 export function renderMarkdown(container: HTMLElement, doc: Text, filePath: string, root: string | null) {
-  let html = htmlCache.get(doc);
-  if (html === undefined) htmlCache.set(doc, (html = purify.sanitize(parseWithLines(doc.toString()), PURIFY)));
+  allowRemote = setting("markdown.remoteContent");
+  const cache = htmlCache[`${allowRemote}`];
+  let html = cache.get(doc);
+  if (html === undefined) cache.set(doc, (html = purify.sanitize(parseWithLines(doc.toString()), PURIFY)));
   const article = document.createElement("article");
   article.className = "markdown-body";
   article.innerHTML = html;
@@ -130,10 +163,16 @@ export function renderMarkdown(container: HTMLElement, doc: Text, filePath: stri
     else i.remove();
   });
 
-  article.querySelectorAll("img").forEach((img) => {
-    const src = img.getAttribute("src");
+  // local files through the asset protocol (which serves the open folder only)
+  article.querySelectorAll<HTMLImageElement | HTMLMediaElement | HTMLSourceElement>("img, video, audio, source").forEach((m) => {
+    const src = m.getAttribute("src");
     if (!src || isExternal(src)) return;
-    img.src = convertFileSrc(resolvePath(filePath, src.split(/[?#]/)[0], root));
+    m.src = convertFileSrc(resolvePath(filePath, src.split(/[?#]/)[0], root));
+  });
+  article.querySelectorAll<HTMLImageElement>("img[data-remote-src]").forEach((img) => {
+    img.classList.add("remote-blocked");
+    img.title = `Remote image not loaded: ${img.dataset.remoteSrc}\nTurn on "Load remote images in markdown" in Settings to show it.`;
+    if (!img.alt) img.alt = "remote image";
   });
 
   article.querySelectorAll("table").forEach((t) => {
@@ -212,7 +251,11 @@ async function renderDiagrams(codes: HTMLElement[]) {
       if (!pre.isConnected) return;
       const box = document.createElement("div");
       box.className = "mermaid-diagram";
-      box.innerHTML = svg;
+      // parsed in a template, whose content loads nothing, so remote images in labels can be dropped first
+      const tpl = document.createElement("template");
+      tpl.innerHTML = svg;
+      if (!setting("markdown.remoteContent")) stripRemote(tpl.content);
+      box.append(tpl.content);
       pre.replaceWith(box);
     } catch (e) {
       const note = document.createElement("div");

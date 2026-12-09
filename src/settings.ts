@@ -136,6 +136,12 @@ export const schema = {
     title: "Open markdown files in",
     description: "How markdown files open. Switching a file with Ctrl+Shift+V also changes this.",
   }),
+  "markdown.remoteContent": bool(false, {
+    section: "Viewers",
+    title: "Load remote images in markdown",
+    description: "Show images, audio and video that markdown previews link from the internet (badges, screenshots). "
+      + "Off: opening a document never contacts other servers, and only images from the open folder are shown.",
+  }),
   "tree.defaultView": choice([{ value: "preview", label: "Tree" }, { value: "source", label: "Source" }], "source", {
     section: "Viewers",
     title: "Open JSON and YAML files in",

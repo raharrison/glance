@@ -9,6 +9,7 @@ use ignore::{WalkBuilder, WalkState};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
+mod assets;
 mod external;
 mod startup;
 mod git;
@@ -38,6 +39,8 @@ pub struct AppState {
     search_gen: AtomicU64,
     /// Id of the newest go-to-definition walk; older walks stop when they see a different value.
     defs_gen: AtomicU64,
+    /// The open folder as the file system names it (links resolved): the only one `assets.rs` serves.
+    asset_root: RwLock<Option<PathBuf>>,
     /// Also serialises `open_root` calls.
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
 }
@@ -45,7 +48,7 @@ pub struct AppState {
 type St<'a> = State<'a, Arc<AppState>>;
 
 // Lock helpers that shrug off poisoning: none of the guarded data can be left half-updated.
-fn read<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+pub(crate) fn read<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
     l.read().unwrap_or_else(PoisonError::into_inner)
 }
 fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
@@ -158,6 +161,7 @@ async fn open_root(app: AppHandle, state: St<'_>, path: String) -> Result<String
     }
     let root_s = norm_root(Path::new(&path));
     let root = PathBuf::from(&root_s);
+    let real = std::fs::canonicalize(&root).ok();
     let st = state.inner().clone();
     // one open at a time, so root, index and watcher always belong to the same folder
     let mut watcher = lock(&st.watcher);
@@ -166,6 +170,7 @@ async fn open_root(app: AppHandle, state: St<'_>, path: String) -> Result<String
     let gen = {
         let mut r = write(&st.root);
         *r = Some(root.clone());
+        *write(&st.asset_root) = real;
         st.root_gen.fetch_add(1, SeqCst) + 1
     };
     // don't serve the previous folder's files from Ctrl+P while re-indexing
@@ -371,6 +376,7 @@ pub fn run() {
                 .build(),
         )
         .manage(Arc::new(AppState::default()))
+        .register_asynchronous_uri_scheme_protocol("asset", assets::handle)
         .setup(|app| {
             startup::mark("setup");
             let store = store::Store::new(app.handle());

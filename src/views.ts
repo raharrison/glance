@@ -3,7 +3,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorView } from "@codemirror/view";
-import { app, relPath, type Tab } from "./state";
+import { app, inRoot, relPath, type Tab } from "./state";
 import { isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
 import { isExternal, previewTopLine, resolvePath, scrollPreviewToLine, scrollToAnchor } from "./mdlinks";
 import { MODE_SETTING, PREVIEW_LABEL, renderRich } from "./rich";
@@ -202,6 +202,12 @@ function renderAlt(t: Tab) {
   const c = t.content;
   if (t.error || !c) {
     altEl.append(el("div", "alt-title", "Could not open file"), el("div", undefined, t.error ?? "unknown error"));
+  } else if ((c.kind === "image" || c.kind === "pdf" || c.kind === "media") && !inRoot(t.path)) {
+    // the asset protocol serves the open folder only (assets.rs)
+    altEl.append(
+      el("div", "alt-title", "Outside the open folder"),
+      el("div", "alt-info", "Images, PDFs, audio and video are shown only for files inside the open folder."),
+    );
   } else if (c.kind === "image") {
     altEl.classList.add("fill");
     const svg = t.name.toLowerCase().endsWith(".svg");
@@ -295,14 +301,17 @@ function renderRecentRoots(max: number) {
 
 export const toggleWrap = () => setWrap(!wrapOn);
 onSetting("editor.wordWrap", () => renderCrumbs());
-// diagrams are drawn in the theme's colours: draw them again in the new ones
-onSetting("ui.theme", () => {
+/** Render the shown markdown preview again (after a setting it depends on changed) */
+function rerenderMarkdown(only: () => boolean = () => true) {
   const t = app.shownRich;
-  if (t?.rich?.kind !== "markdown" || !richEl.querySelector(".mermaid-diagram")) return;
+  if (t?.rich?.kind !== "markdown" || !only()) return;
   saveRichScroll(t);
   app.shownRich = null;
   renderMain();
-});
+}
+// diagrams are drawn in the theme's colours: draw them again in the new ones
+onSetting("ui.theme", () => rerenderMarkdown(() => !!richEl.querySelector(".mermaid-diagram")));
+onSetting("markdown.remoteContent", () => rerenderMarkdown());
 
 // ------------------------------------------------------------------ breadcrumbs + view actions
 
