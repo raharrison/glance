@@ -92,7 +92,7 @@ svg { display: block; }
   border-bottom: 1px solid var(--border);
   color: var(--fg-dim);
 }
-.tb-logo { width: 16px; height: 16px; margin: 0 8px 0 14px; color: var(--accent); }
+.tb-logo { width: 16px; height: 16px; margin: 0 8px 0 14px; }
 #titlebar-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-btn { width: 46px; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--fg); }
 .tb-btn svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1; fill: none; shape-rendering: crispEdges; }
