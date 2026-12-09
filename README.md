@@ -14,8 +14,15 @@ Windows, built with Tauri 2 (Rust) and CodeMirror 6.
     npm install
     npm run tauri dev          # dev mode; the frontend hot-reloads
     npm run tauri build        # release exe: src-tauri/target/release/glance.exe
-    npx tsc --noEmit           # type-check the frontend
-    cd src-tauri && cargo test # backend unit tests (search, definitions, git parsing, pages)
+    npx tsc --noEmit           # type-check the frontend (and its tests)
+    npm test                   # frontend tests (Vitest, jsdom)
+    cd src-tauri && cargo test # backend tests (every module; git tests need git installed)
+
+Frontend tests are in `tests`: `tests/unit` for the parsers and helpers (JSON / YAML, CSV, outline, markdown
+sanitising, settings, keys...), `tests/app` for the whole frontend booted in jsdom against a fake backend
+(`tests/backend.ts`, an in-memory folder answering the app's commands): tabs, sessions, viewers, live reload,
+paging, search, bookmarks and the palette. Backend tests sit next to the code they test; the ones that need
+files or a git repository make them in a temporary folder (`testutil.rs`).
 
 Open a folder:
 
@@ -217,5 +224,8 @@ Frontend (`src`):
 - Git: `gitstatus.ts` (status, inline diff, blame fetching, change navigation), `git.ts` (commit helpers).
 - Other: `palette.ts`, `definition.ts`, `contextmenus.ts`, `menu.ts`, `settingsview.ts`, `theme.ts`,
   `titlebar.ts`, `project.ts`, `editors.ts`, `icons.ts`, `zoom.ts`, `startup.ts`, `util.ts`, `style.css`.
+
+Tests: `tests/setup.ts` (page markup, browser stand-ins, fake backend wiring), `tests/backend.ts`,
+`tests/unit/*.test.ts`, `tests/app/*.test.ts` (with `helpers.ts`); `vitest.config.ts`.
 
 File icons: [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).

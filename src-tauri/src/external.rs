@@ -23,10 +23,14 @@ fn exists(p: &Path) -> bool {
 }
 
 fn which(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    which_in(&std::env::var_os("PATH")?, name)
+}
+
+/// `name` (.exe, .cmd, .bat or .com) in the folders of `path` (a PATH value).
+fn which_in(path: &OsStr, name: &str) -> Option<PathBuf> {
     // only absolute entries: a relative one ("." or "") would find a program in the current
     // folder, which may be the (untrusted) folder being viewed
-    for dir in std::env::split_paths(&path).filter(|d| d.is_absolute()) {
+    for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
         for ext in [".exe", ".cmd", ".bat", ".com"] {
             let c = dir.join(format!("{name}{ext}"));
             if exists(&c) {
@@ -173,4 +177,52 @@ mod tests {
             assert!(!runs_when_opened(p), "{p}");
         }
     }
-}
+
+    #[test]
+    fn more_files_that_would_run() {
+        for p in ["C:/a/x.HTA", "C:/a/x.msi", "C:/a/x.reg", "C:/a/x.jar", "C:/a/x.url", "C:/a/x.scr", "C:/a/x.appref-ms"] {
+            assert!(runs_when_opened(p), "{p}");
+        }
+        // only the last extension counts; no extension is not a program
+        assert!(!runs_when_opened("C:/a/x.exe.txt"));
+        assert!(runs_when_opened("C:/a/x.txt.exe"));
+        assert!(!runs_when_opened("C:/a/exe"));
+    }
+
+    #[test]
+    fn paths_and_variables() {
+        assert_eq!(win_path("C:/a/b c/d.txt"), r"C:\a\b c\d.txt");
+        if let Ok(v) = std::env::var("USERPROFILE") {
+            assert_eq!(expand(r"%USERPROFILE%\x"), format!(r"{v}\x"));
+        }
+        assert_eq!(expand("%NOT_A_KNOWN_VAR%"), "%NOT_A_KNOWN_VAR%");
+    }
+
+    #[test]
+    fn which_ignores_relative_path_entries() {
+        // a program in a folder named relatively (maybe the folder being viewed) is never picked up
+        let d = crate::testutil::TempDir::new("which");
+        d.write("glance-fake-tool.cmd", "");
+        let cwd = std::env::current_dir().unwrap();
+        let rel = pathdiff(d.path(), &cwd);
+        assert!(rel.join("glance-fake-tool.cmd").exists(), "test setup: reachable relatively");
+        assert_eq!(which_in(rel.as_os_str(), "glance-fake-tool"), None);
+        assert_eq!(which_in(OsStr::new(""), "glance-fake-tool"), None);
+        let list = std::env::join_paths([rel.clone(), d.path().to_path_buf()]).unwrap();
+        assert_eq!(which_in(&list, "glance-fake-tool"), Some(d.join("glance-fake-tool.cmd")));
+        assert_eq!(which_in(&list, "missing-tool"), None);
+    }
+
+    /// `to` relative to `from` (both absolute, same drive): "..\..\x"
+    fn pathdiff(to: &Path, from: &Path) -> PathBuf {
+        let (t, f): (Vec<_>, Vec<_>) = (to.components().collect(), from.components().collect());
+        let common = t.iter().zip(&f).take_while(|(a, b)| a == b).count();
+        let mut out = PathBuf::new();
+        for _ in common..f.len() {
+            out.push("..");
+        }
+        for c in &t[common..] {
+            out.push(c);
+        }
+        out
+    }}

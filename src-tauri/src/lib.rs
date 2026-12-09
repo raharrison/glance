@@ -18,6 +18,8 @@ mod pages;
 mod search;
 mod store;
 mod watch;
+#[cfg(test)]
+mod testutil;
 
 /// Text files read whole at most; bigger ones are paged (pages.rs). Files with a rendered view (JSON
 /// tree, CSV table, markdown) need all of their text for it, so they have the larger limit.
@@ -221,7 +223,7 @@ async fn list_dir(path: String, show_ignored: bool) -> Result<Vec<Entry>, String
 
 // ---------------------------------------------------------------- file reading
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub(crate) enum FileContent {
     Text { content: String, size: u64, lossy: bool, encoding: &'static str },
@@ -521,5 +523,88 @@ mod tests {
         }
         assert_eq!(got, want);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Reading files and listing folders on disk.
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use crate::testutil::TempDir;
+
+    fn kind(c: &FileContent) -> String {
+        match c {
+            FileContent::Text { encoding, .. } => format!("text {encoding}"),
+            FileContent::Binary { .. } => "binary".into(),
+            FileContent::Image { .. } => "image".into(),
+            FileContent::Pdf { .. } => "pdf".into(),
+            FileContent::Media { video, .. } => if *video { "video" } else { "audio" }.into(),
+            FileContent::Font { .. } => "font".into(),
+            FileContent::Large { binary, .. } => format!("large{}", if *binary { " binary" } else { "" }),
+        }
+    }
+
+    fn read(d: &TempDir, rel: &str, force: bool, max: u64) -> String {
+        kind(&read_file_blocking(&d.join(rel), force, max).unwrap())
+    }
+
+    #[test]
+    fn each_kind_of_file_gets_its_viewer() {
+        let d = TempDir::new("kinds");
+        for (name, want) in [
+            ("a.png", "image"), ("b.JPG", "image"), ("c.svg", "image"), ("d.pdf", "pdf"), ("e.mp3", "audio"),
+            ("f.flac", "audio"), ("g.mp4", "video"), ("h.webm", "video"), ("i.ttf", "font"), ("j.woff2", "font"),
+            ("k.txt", "text UTF-8"), ("Makefile", "text UTF-8"),
+        ] {
+            d.write(name, "content");
+            assert_eq!(read(&d, name, false, MAX_TEXT_BYTES), want, "{name}");
+        }
+        d.write("bin.dat", b"\x00\x01\x02");
+        assert_eq!(read(&d, "bin.dat", false, MAX_TEXT_BYTES), "binary");
+        // forced: SVG source, binary as text, PDFs and media too
+        assert_eq!(read(&d, "c.svg", true, MAX_TEXT_BYTES), "text UTF-8");
+        assert_eq!(read(&d, "bin.dat", true, MAX_TEXT_BYTES), "text UTF-8");
+        assert_eq!(read(&d, "d.pdf", true, MAX_TEXT_BYTES), "text UTF-8");
+        // PNG forced stays an image (only SVG has a source to show)
+        assert_eq!(read(&d, "a.png", true, MAX_TEXT_BYTES), "image");
+    }
+
+    #[test]
+    fn big_files_are_left_to_be_paged() {
+        let d = TempDir::new("big");
+        d.write("log.txt", "line\n".repeat(100));
+        d.write("blob.bin", [0u8; 600]);
+        assert_eq!(read(&d, "log.txt", false, 100), "large");
+        assert_eq!(read(&d, "blob.bin", false, 100), "large binary");
+        // forced: paged as text, never read whole
+        assert_eq!(read(&d, "blob.bin", true, 100), "large");
+        assert_eq!(read(&d, "log.txt", false, 1000), "text UTF-8");
+        assert!(read_file_blocking(&d.join("missing.txt"), false, 100).is_err());
+    }
+
+    #[test]
+    fn folders_list_folders_first_without_ignored_entries_or_git() {
+        let d = TempDir::new("list");
+        d.write("zeta/x.txt", "");
+        d.write("Alpha/x.txt", "");
+        d.write("beta.txt", "");
+        d.write("Gamma.txt", "");
+        d.write("out/x.txt", "");
+        d.write("debug.log", "");
+        d.write(".gitignore", "out/\n*.log\n");
+        d.write(".git/HEAD", "ref: refs/heads/main\n");
+        let names = |show: bool| -> Vec<String> {
+            list_dir_blocking(d.path(), show).into_iter().map(|e| format!("{}{}", e.name, if e.is_dir { "/" } else { "" })).collect()
+        };
+        assert_eq!(names(false), vec!["Alpha/", "zeta/", ".gitignore", "beta.txt", "Gamma.txt"]);
+        assert_eq!(names(true), vec!["Alpha/", "out/", "zeta/", ".gitignore", "beta.txt", "debug.log", "Gamma.txt"]);
+        let e = &list_dir_blocking(d.path(), false)[0];
+        assert_eq!(e.path, d.s("Alpha"));
+    }
+
+    #[test]
+    fn norm_uses_forward_slashes() {
+        assert_eq!(norm(Path::new(r"C:\a\b.txt")), "C:/a/b.txt");
+        assert_eq!(norm(Path::new("rel/x")), "rel/x");
     }
 }

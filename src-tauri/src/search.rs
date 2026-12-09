@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use grep_matcher::Matcher as _;
@@ -108,7 +107,12 @@ pub(crate) async fn fuzzy_find(
     recent: Option<Vec<String>>,
 ) -> Result<Vec<FuzzyHit>, String> {
     let index = read(&state.index).clone();
-    let recent = recent.unwrap_or_default();
+    Ok(fuzzy(&index, &query, limit, &recent.unwrap_or_default()))
+}
+
+/// The best `limit` paths of `index` (sorted) for `query`, recently opened ones (`recent`, newest
+/// first) ranked a little higher. An empty query lists the recent files, then the index in order.
+fn fuzzy(index: &[String], query: &str, limit: usize, recent: &[String]) -> Vec<FuzzyHit> {
     let q = query.trim();
     if q.is_empty() {
         // recently opened files that still exist, newest first, then the rest of the index
@@ -127,7 +131,7 @@ pub(crate) async fn fuzzy_find(
                 .take(rest)
                 .map(|p| FuzzyHit { path: p.clone(), indices: vec![], recent: false }),
         );
-        return Ok(out);
+        return out;
     }
 
     let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
@@ -173,7 +177,7 @@ pub(crate) async fn fuzzy_find(
         let recent = recent.contains_key(index[i].as_str());
         out.push(FuzzyHit { path: index[i].clone(), indices: idx, recent });
     }
-    Ok(out)
+    out
 }
 
 // ---------------------------------------------------------------- content search
@@ -333,6 +337,92 @@ pub(crate) struct SearchOpts {
 
 /// Starts a search and streams "search-results" / "search-done" events tagged with `id`.
 /// Ids must increase; a newer search (or `cancel_search`) stops older ones.
+/// The matcher for a search's query and options.
+fn build_matcher(opts: &SearchOpts) -> Result<grep_regex::RegexMatcher, String> {
+    RegexMatcherBuilder::new()
+        .case_insensitive(!opts.case_sensitive)
+        .fixed_strings(!opts.regex)
+        .word(opts.whole_word)
+        .line_terminator(Some(b'\n'))
+        .build(&opts.query)
+        .map_err(|e| e.to_string())
+}
+
+/// Search the files of `root` (or of `opts.dir` inside it) and send every matching line, and the
+/// context lines around them, to `tx`; paths are relative to `root`. Stops when `keep_going` turns
+/// false or after MAX_SEARCH_LINES matching lines. Returns the number of matching lines and
+/// whether the search stopped at the limit.
+fn search_files(
+    root: &Path,
+    opts: &SearchOpts,
+    matcher: &grep_regex::RegexMatcher,
+    filter: Option<Override>,
+    keep_going: &(dyn Fn() -> bool + Sync),
+    tx: mpsc::Sender<SearchMatch>,
+) -> (usize, bool) {
+    let search_root = opts.dir.as_ref().map(PathBuf::from).unwrap_or_else(|| root.to_path_buf());
+    let context = opts.context.min(MAX_CONTEXT_LINES);
+    let total = AtomicUsize::new(0);
+    let truncated = AtomicBool::new(false);
+    let mut walk = walker(&search_root, opts.include_ignored);
+    if let Some(f) = filter {
+        walk.overrides(f);
+    }
+    walk.build_parallel().run(|| {
+        let tx = tx.clone();
+        let (total, truncated) = (&total, &truncated);
+        let mut searcher = SearcherBuilder::new()
+            .binary_detection(BinaryDetection::quit(0))
+            .line_number(true)
+            .before_context(context)
+            .after_context(context)
+            .build();
+        Box::new(move |r| {
+            if !keep_going() {
+                return WalkState::Quit;
+            }
+            let Ok(e) = r else { return WalkState::Continue };
+            if !e.file_type().is_some_and(|t| t.is_file()) {
+                return WalkState::Continue;
+            }
+            let rel = norm(e.path().strip_prefix(root).unwrap_or(e.path()));
+            let mut stop = false;
+            let _ = searcher.search_path(
+                matcher,
+                e.path(),
+                LineSink(|lnum, line, is_context| {
+                    if !keep_going() {
+                        stop = true;
+                        return false;
+                    }
+                    if is_context {
+                        let _ = tx.send(make_context(&rel, lnum, line));
+                        return true;
+                    }
+                    if total.fetch_add(1, SeqCst) >= MAX_SEARCH_LINES {
+                        truncated.store(true, SeqCst);
+                        stop = true;
+                        return false;
+                    }
+                    let mut ranges = Vec::new();
+                    let _ = matcher.find_iter(line.as_bytes(), |m| {
+                        ranges.push((m.start(), m.end()));
+                        ranges.len() < 50
+                    });
+                    if !ranges.is_empty() {
+                        let _ = tx.send(make_match(&rel, lnum, line, &ranges));
+                    }
+                    true
+                }),
+            );
+            if stop { WalkState::Quit } else { WalkState::Continue }
+        })
+    });
+    (total.load(SeqCst).min(MAX_SEARCH_LINES), truncated.load(SeqCst))
+}
+
+/// Starts a search and streams "search-results" / "search-done" events tagged with `id`.
+/// Ids must increase; a newer search (or `cancel_search`) stops older ones.
 #[tauri::command]
 pub(crate) async fn search(app: AppHandle, state: St<'_>, id: u64, opts: SearchOpts) -> Result<(), String> {
     // async commands can run out of order: never let an older search displace a newer one
@@ -340,23 +430,13 @@ pub(crate) async fn search(app: AppHandle, state: St<'_>, id: u64, opts: SearchO
         return Ok(());
     }
     let root = read(&state.root).clone().ok_or("No folder open")?;
-    let search_root = opts.dir.map(PathBuf::from).unwrap_or_else(|| root.clone());
-    let matcher = RegexMatcherBuilder::new()
-        .case_insensitive(!opts.case_sensitive)
-        .fixed_strings(!opts.regex)
-        .word(opts.whole_word)
-        .line_terminator(Some(b'\n'))
-        .build(&opts.query)
-        .map_err(|e| e.to_string())?;
+    let matcher = build_matcher(&opts)?;
     let filter = search_filter(&root, &opts.filter)?;
-    let context = opts.context.min(MAX_CONTEXT_LINES);
     let st = state.inner().clone();
 
     std::thread::spawn(move || {
         let start = Instant::now();
         let (tx, rx) = mpsc::channel::<SearchMatch>();
-        let total = Arc::new(AtomicUsize::new(0));
-        let truncated = Arc::new(AtomicBool::new(false));
 
         // Batches matches into events so the UI isn't flooded
         let app_em = app.clone();
@@ -387,76 +467,11 @@ pub(crate) async fn search(app: AppHandle, state: St<'_>, id: u64, opts: SearchO
             files.len()
         });
 
-        let mut walk = walker(&search_root, opts.include_ignored);
-        if let Some(f) = filter {
-            walk.overrides(f);
-        }
-        walk.build_parallel().run(|| {
-            let tx = tx.clone();
-            let matcher = matcher.clone();
-            let st = st.clone();
-            let total = total.clone();
-            let truncated = truncated.clone();
-            let root = root.clone();
-            let mut searcher = SearcherBuilder::new()
-                .binary_detection(BinaryDetection::quit(0))
-                .line_number(true)
-                .before_context(context)
-                .after_context(context)
-                .build();
-            Box::new(move |r| {
-                if st.search_gen.load(SeqCst) != id {
-                    return WalkState::Quit;
-                }
-                let Ok(e) = r else { return WalkState::Continue };
-                if !e.file_type().is_some_and(|t| t.is_file()) {
-                    return WalkState::Continue;
-                }
-                let rel = norm(e.path().strip_prefix(&root).unwrap_or(e.path()));
-                let mut stop = false;
-                let _ = searcher.search_path(
-                    &matcher,
-                    e.path(),
-                    LineSink(|lnum, line, is_context| {
-                        if st.search_gen.load(SeqCst) != id {
-                            stop = true;
-                            return false;
-                        }
-                        if is_context {
-                            let _ = tx.send(make_context(&rel, lnum, line));
-                            return true;
-                        }
-                        if total.fetch_add(1, SeqCst) >= MAX_SEARCH_LINES {
-                            truncated.store(true, SeqCst);
-                            stop = true;
-                            return false;
-                        }
-                        let mut ranges = Vec::new();
-                        let _ = matcher.find_iter(line.as_bytes(), |m| {
-                            ranges.push((m.start(), m.end()));
-                            ranges.len() < 50
-                        });
-                        if !ranges.is_empty() {
-                            let _ = tx.send(make_match(&rel, lnum, line, &ranges));
-                        }
-                        true
-                    }),
-                );
-                if stop { WalkState::Quit } else { WalkState::Continue }
-            })
-        });
-        drop(tx);
+        let keep_going = || st.search_gen.load(SeqCst) == id;
+        let (total, truncated) = search_files(&root, &opts, &matcher, filter, &keep_going, tx);
         let files = emitter.join().unwrap_or(0);
-        let _ = app.emit(
-            "search-done",
-            SearchDone {
-                id,
-                total: total.load(SeqCst).min(MAX_SEARCH_LINES),
-                files,
-                truncated: truncated.load(SeqCst),
-                ms: start.elapsed().as_millis() as u64,
-            },
-        );
+        let ms = start.elapsed().as_millis() as u64;
+        let _ = app.emit("search-done", SearchDone { id, total, files, truncated, ms });
     });
     Ok(())
 }
@@ -496,6 +511,175 @@ mod tests {
         let (file, _) = seg("src/tab", "src/tabs.ts").unwrap();
         let (dir, _) = seg("src/tab", "src/tabular/x.ts").unwrap();
         assert!(file > dir);
+    }
+
+    fn paths(list: &[&str]) -> Vec<String> {
+        let mut v: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn fuzzy_empty_query_lists_recent_files_first() {
+        let index = paths(&["a.rs", "b.rs", "c.rs", "d.rs"]);
+        let recent = vec!["c.rs".to_string(), "gone.rs".to_string(), "c.rs".to_string(), "a.rs".to_string()];
+        let hits = fuzzy(&index, "  ", 3, &recent);
+        let got: Vec<(&str, bool)> = hits.iter().map(|h| (h.path.as_str(), h.recent)).collect();
+        // files no longer in the index and repeats are left out
+        assert_eq!(got, vec![("c.rs", true), ("a.rs", true), ("b.rs", false)]);
+    }
+
+    #[test]
+    fn fuzzy_ranks_and_highlights() {
+        let index = paths(&["src/tabs.ts", "src/tree.ts", "docs/tables.md", "src/components/Button.tsx", "tests/app/tabs.test.ts"]);
+        let hits = fuzzy(&index, "tabs", 10, &[]);
+        assert_eq!(hits[0].path, "src/tabs.ts");
+        assert!(!hits.iter().any(|h| h.path == "src/tree.ts"));
+        assert_eq!(hits[0].indices, vec![4, 5, 6, 7]);
+        // a slashed query matches segment by segment
+        let hits = fuzzy(&index, "co/but", 10, &[]);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "src/components/Button.tsx");
+        // the limit
+        assert_eq!(fuzzy(&index, "s", 2, &[]).len(), 2);
+        assert!(fuzzy(&index, "zzz", 10, &[]).is_empty());
+    }
+
+    #[test]
+    fn fuzzy_recent_files_rank_higher() {
+        let index = paths(&["lib/tab.rs", "src/tab.rs"]);
+        let plain = fuzzy(&index, "tab.rs", 10, &[]);
+        let other = if plain[0].path == "lib/tab.rs" { "src/tab.rs" } else { "lib/tab.rs" };
+        let boosted = fuzzy(&index, "tab.rs", 10, &[other.to_string()]);
+        assert_eq!(boosted[0].path, other);
+        assert!(boosted[0].recent);
+    }
+
+    #[test]
+    fn long_lines_are_clipped_around_the_match() {
+        let line = format!("{}needle{}", "x".repeat(500), "y".repeat(1000));
+        let m = make_match("f", 3, &line, &[(500, 506)]);
+        assert!(m.clipped);
+        assert_eq!(m.text.len(), 600);
+        assert_eq!(&m.text[m.ranges[0].0 as usize..m.ranges[0].1 as usize], "needle");
+        assert_eq!(m.col, (500, 506));
+        let short = make_match("f", 1, "a needle", &[(2, 8)]);
+        assert!(!short.clipped);
+        assert_eq!(short.ranges, vec![(2, 8)]);
+    }
+
+    #[test]
+    fn columns_are_utf16() {
+        // the emoji is 4 bytes, 2 UTF-16 units; é is 2 bytes, 1 unit
+        let line = "é😀 needle";
+        let at = line.find("needle").unwrap();
+        let m = make_match("f", 1, line, &[(at, at + 6)]);
+        assert_eq!(m.col, (4, 10));
+        assert_eq!(m.ranges, vec![(4, 10)]);
+        // offsets inside a character are widened to the whole character
+        assert_eq!(u16span(line, 1, 2), 1);
+        assert_eq!(u16span(line, 1, 3), 3);
+        let c = make_context("f", 2, &"é".repeat(400));
+        assert!(c.context && c.text.len() <= 300 && c.ranges.is_empty());
+    }
+
+    fn opts(query: &str) -> SearchOpts {
+        SearchOpts {
+            query: query.into(), regex: false, case_sensitive: false, whole_word: false,
+            dir: None, filter: String::new(), include_ignored: false, context: 0,
+        }
+    }
+
+    /// (path, line, context) of every line a search sends, sorted
+    fn run(root: &Path, o: &SearchOpts) -> (Vec<(String, u64, bool)>, usize, bool) {
+        let m = build_matcher(o).unwrap();
+        let filter = search_filter(root, &o.filter).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (total, truncated) = search_files(root, o, &m, filter, &|| true, tx);
+        let mut v: Vec<_> = rx.into_iter().map(|m| (m.path, m.line, m.context)).collect();
+        v.sort();
+        (v, total, truncated)
+    }
+
+    fn sample() -> crate::testutil::TempDir {
+        let d = crate::testutil::TempDir::new("search");
+        d.write("a.txt", "Needle one\nnothing\nneedles two\n");
+        d.write("src/b.rs", "fn needle() {}\n// NEEDLE\n");
+        d.write("build/out.txt", "needle in ignored\n");
+        d.write(".gitignore", "build/\n");
+        d.write("bin.dat", b"needle\0binary");
+        d.write(".git/config", "needle in .git\n");
+        d
+    }
+
+    #[test]
+    fn search_finds_lines_in_text_files_not_ignored_ones() {
+        let d = sample();
+        let (hits, total, truncated) = run(d.path(), &opts("needle"));
+        let found: Vec<(&str, u64)> = hits.iter().map(|(p, l, _)| (p.as_str(), *l)).collect();
+        assert_eq!(found, vec![("a.txt", 1), ("a.txt", 3), ("src/b.rs", 1), ("src/b.rs", 2)]);
+        assert_eq!((total, truncated), (4, false));
+        let mut o = opts("needle");
+        o.include_ignored = true;
+        assert!(run(d.path(), &o).0.iter().any(|(p, _, _)| p == "build/out.txt"));
+    }
+
+    #[test]
+    fn search_options() {
+        let d = sample();
+        let lines = |o: &SearchOpts| run(d.path(), o).0.into_iter().map(|(p, l, _)| format!("{p}:{l}")).collect::<Vec<_>>();
+        let mut o = opts("Needle");
+        o.case_sensitive = true;
+        assert_eq!(lines(&o), vec!["a.txt:1"]);
+        let mut o = opts("needle");
+        o.whole_word = true;
+        assert_eq!(lines(&o), vec!["a.txt:1", "src/b.rs:1", "src/b.rs:2"]);
+        let mut o = opts(r"fn \w+\(");
+        o.regex = true;
+        assert_eq!(lines(&o), vec!["src/b.rs:1"]);
+        // a regex character is plain text when regex is off
+        assert!(lines(&opts(r"fn \w+\(")).is_empty());
+        let mut o = opts("needle");
+        o.dir = Some(d.s("src"));
+        assert_eq!(lines(&o), vec!["src/b.rs:1", "src/b.rs:2"]);
+        let mut o = opts("needle");
+        o.filter = "*.txt".into();
+        assert_eq!(lines(&o), vec!["a.txt:1", "a.txt:3"]);
+        let mut o = opts("needle");
+        o.filter = "!src/".into();
+        assert_eq!(lines(&o), vec!["a.txt:1", "a.txt:3"]);
+        let mut o = opts("(unclosed");
+        o.regex = true;
+        assert!(build_matcher(&o).is_err());
+    }
+
+    #[test]
+    fn search_context_lines() {
+        let d = crate::testutil::TempDir::new("context");
+        d.write("f.txt", "1\n2\nhit\n4\n5\n6\n7\n8\nhit\n");
+        let mut o = opts("hit");
+        o.context = 1;
+        let (hits, total, _) = run(d.path(), &o);
+        let got: Vec<(u64, bool)> = hits.iter().map(|(_, l, c)| (*l, *c)).collect();
+        assert_eq!(got, vec![(2, true), (3, false), (4, true), (8, true), (9, false)]);
+        assert_eq!(total, 2);
+        // capped at MAX_CONTEXT_LINES before and after
+        d.write("f.txt", format!("{}hit\n{}", "x\n".repeat(20), "x\n".repeat(20)));
+        o.context = 50;
+        assert_eq!(run(d.path(), &o).0.iter().filter(|h| h.2).count(), 2 * MAX_CONTEXT_LINES);
+    }
+
+    #[test]
+    fn search_stops_at_the_limit_and_when_cancelled() {
+        let d = crate::testutil::TempDir::new("limit");
+        d.write("many.txt", "hit\n".repeat(MAX_SEARCH_LINES + 50));
+        let (hits, total, truncated) = run(d.path(), &opts("hit"));
+        assert_eq!(hits.len(), MAX_SEARCH_LINES);
+        assert_eq!((total, truncated), (MAX_SEARCH_LINES, true));
+        let o = opts("hit");
+        let (tx, rx) = mpsc::channel();
+        search_files(d.path(), &o, &build_matcher(&o).unwrap(), None, &|| false, tx);
+        assert_eq!(rx.into_iter().count(), 0);
     }
 
     #[test]

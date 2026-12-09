@@ -463,3 +463,184 @@ mod tests {
         assert_eq!(b.lines, vec![0]);
     }
 }
+
+/// The git functions against real repositories made for each test.
+#[cfg(test)]
+mod repo_tests {
+    use super::*;
+    use crate::testutil::{have_git, TempDir};
+
+    /// A repository with two commits: `a.txt` (edited in the second), `sub/b.txt`, `old.txt` renamed
+    /// to `new.txt` in the second.
+    fn repo() -> Option<TempDir> {
+        if !have_git() {
+            eprintln!("git not installed: skipped");
+            return None;
+        }
+        let d = TempDir::new("git");
+        d.git(&["init", "-q"]);
+        d.write("a.txt", "one\ntwo\nthree\n");
+        d.write("sub/b.txt", "bee\n");
+        d.write("old.txt", "a file that will be renamed\nwith enough lines\nto be found\n");
+        d.git(&["add", "."]);
+        d.git(&["commit", "-q", "-m", "first"]);
+        d.write("a.txt", "one\nTWO\nthree\nfour\n");
+        d.git(&["mv", "old.txt", "new.txt"]);
+        d.git(&["commit", "-qam", "second"]);
+        Some(d)
+    }
+
+    fn codes(st: &GitStatus) -> Vec<(String, char)> {
+        let mut v = st.files.clone();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn status_of_a_repository() {
+        let Some(d) = repo() else { return };
+        d.write("a.txt", "changed\n");
+        d.write("added.txt", "x");
+        d.git(&["add", "added.txt"]);
+        std::fs::remove_file(d.join("sub/b.txt")).unwrap();
+        d.write("fresh/one.txt", "1");
+        d.write("fresh/two.txt", "2");
+        let st = status_blocking(&d.s(""));
+        assert_eq!(st.branch.as_deref(), Some("main"));
+        assert_eq!(st.head.as_ref().map(|h| h.len()), Some(40));
+        assert_eq!(
+            codes(&st),
+            vec![
+                (d.s("a.txt"), 'M'),
+                (d.s("added.txt"), 'A'),
+                // an untracked folder is one entry, not a file each
+                (d.s("fresh/"), 'U'),
+                (d.s("sub/b.txt"), 'D'),
+            ]
+        );
+    }
+
+    #[test]
+    fn status_of_a_folder_inside_a_repository_only_lists_that_folder() {
+        let Some(d) = repo() else { return };
+        d.write("a.txt", "changed\n");
+        d.write("sub/b.txt", "changed\n");
+        let st = status_blocking(&d.s("sub"));
+        assert_eq!(codes(&st), vec![(d.s("sub/b.txt"), 'M')]);
+    }
+
+    #[test]
+    fn status_outside_a_repository_is_empty() {
+        if !have_git() {
+            return;
+        }
+        let d = TempDir::new("nogit");
+        d.write("a.txt", "x");
+        let st = status_blocking(&d.s(""));
+        assert!(st.branch.is_none() && st.head.is_none() && st.files.is_empty());
+    }
+
+    #[test]
+    fn status_before_the_first_commit() {
+        if !have_git() {
+            return;
+        }
+        let d = TempDir::new("fresh");
+        d.git(&["init", "-q"]);
+        d.write("a.txt", "x");
+        let st = status_blocking(&d.s(""));
+        assert_eq!(st.branch.as_deref(), Some("main"));
+        assert_eq!(st.head, None);
+        assert_eq!(codes(&st), vec![(d.s("a.txt"), 'U')]);
+    }
+
+    #[test]
+    fn diff_hunks_against_head() {
+        let Some(d) = repo() else { return };
+        // HEAD: one, TWO, three, four. Now: a line added at the top, TWO changed, four deleted
+        d.write("a.txt", "zero\none\nTWO 2\nthree\n");
+        let h: Vec<(&str, u32, u32)> = diff_blocking(&d.s("a.txt")).iter().map(|h| (h.kind, h.start, h.count)).collect();
+        assert_eq!(h, vec![("add", 1, 1), ("mod", 3, 1), ("del", 4, 0)]);
+        // unchanged and untracked files: nothing
+        assert!(diff_blocking(&d.s("sub/b.txt")).is_empty());
+        d.write("untracked.txt", "x");
+        assert!(diff_blocking(&d.s("untracked.txt")).is_empty());
+    }
+
+    #[test]
+    fn file_versions() {
+        let Some(d) = repo() else { return };
+        let text = |r: Result<FileContent, String>| match r {
+            Ok(FileContent::Text { content, .. }) => content,
+            other => panic!("expected text, got {:?}", other.map(|_| ())),
+        };
+        assert_eq!(text(show_blocking(&d.s("a.txt"), "HEAD", None)), "one\nTWO\nthree\nfour\n");
+        assert_eq!(text(show_blocking(&d.s("a.txt"), "HEAD~1", None)), "one\ntwo\nthree\n");
+        // under its old name
+        assert!(text(show_blocking(&d.s("new.txt"), "HEAD~1", Some("old.txt"))).starts_with("a file"));
+        assert!(show_blocking(&d.s("new.txt"), "HEAD~1", None).unwrap_err().contains("not in HEAD~1"));
+        // a revision that looks like an option is refused before git sees it
+        assert!(show_blocking(&d.s("a.txt"), "--output=x", None).unwrap_err().starts_with("bad revision"));
+        assert!(show_blocking(&d.s("a.txt"), "", None).is_err());
+    }
+
+    #[test]
+    fn history_follows_renames() {
+        let Some(d) = repo() else { return };
+        let log = log_blocking(&d.s("new.txt"));
+        assert_eq!(log.iter().map(|c| (c.summary.as_str(), c.path.as_str())).collect::<Vec<_>>(), vec![("second", "new.txt"), ("first", "old.txt")]);
+        assert_eq!(log[0].parent.as_ref().map(|p| p.1.as_str()), Some("old.txt"));
+        assert_eq!(log[1].parent, None);
+        assert_eq!(log[0].author, "Ada");
+        assert!(log[0].time > 1_600_000_000);
+        // a file inside a folder is named from the top of the repository
+        assert_eq!(log_blocking(&d.s("sub/b.txt"))[0].path, "sub/b.txt");
+        assert!(log_blocking(&d.s("untracked.txt")).is_empty());
+    }
+
+    #[test]
+    fn blame_of_the_working_file_and_of_a_version() {
+        let Some(d) = repo() else { return };
+        d.write("a.txt", "one\nTWO\nthree\nfour\nnot committed\n");
+        let b = blame_blocking(&d.s("a.txt"), None, None).expect("blame");
+        let who: Vec<&str> = b.lines.iter().map(|&i| b.commits[i as usize].summary.as_str()).collect();
+        assert_eq!(who[..4], ["first", "second", "first", "second"]);
+        assert!(b.commits[b.lines[4] as usize].sha.bytes().all(|c| c == b'0'));
+        let old = blame_blocking(&d.s("new.txt"), Some("HEAD~1"), Some("old.txt")).expect("blame of a version");
+        assert_eq!(old.lines.len(), 3);
+        assert!(blame_blocking(&d.s("a.txt"), Some("-x"), None).is_none());
+    }
+
+    /// A script that leaves `marker` behind when run, and its path for git's config
+    fn marker_script(d: &TempDir, name: &str) -> String {
+        let marker = d.s(&format!("{name}.ran"));
+        d.write(&format!("{name}.sh"), format!("#!/bin/sh\necho ran > '{marker}'\ncat\n"));
+        d.s(&format!("{name}.sh"))
+    }
+
+    #[test]
+    fn programs_named_by_the_repository_never_run() {
+        let Some(d) = repo() else { return };
+        let fsmonitor = marker_script(&d, "fsmonitor");
+        let textconv = marker_script(&d, "textconv");
+        d.git(&["config", "core.fsmonitor", &fsmonitor]);
+        d.git(&["config", "diff.evil.textconv", &format!("sh '{textconv}'")]);
+        d.write(".gitattributes", "*.txt diff=evil\n");
+        d.write("a.txt", "edited\n");
+
+        status_blocking(&d.s(""));
+        diff_blocking(&d.s("a.txt"));
+        log_blocking(&d.s("a.txt"));
+        blame_blocking(&d.s("a.txt"), None, None);
+        let _ = show_blocking(&d.s("a.txt"), "HEAD", None);
+        assert!(!d.join("fsmonitor.ran").exists(), "the fsmonitor hook ran");
+        assert!(!d.join("textconv.ran").exists(), "the textconv filter ran");
+
+        // the checks are real: plain git does run both
+        let _ = std::process::Command::new("git").args(["diff", "HEAD", "--", "a.txt"]).current_dir(d.path()).output();
+        assert!(d.join("textconv.ran").exists(), "test setup: git should have run the filter");
+        let _ = std::process::Command::new("git").args(["status"]).current_dir(d.path()).output();
+        assert!(d.join("fsmonitor.ran").exists(), "test setup: git should have run the hook");
+    }
+}
+

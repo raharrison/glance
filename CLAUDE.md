@@ -9,10 +9,14 @@ from `util.ts`. README.md describes every feature and lists what each file does;
     npx tsc --noEmit                 # type-check (run after every frontend change)
     npm run build                    # tsc + vite build
     cd src-tauri && cargo check      # after backend changes
-    cd src-tauri && cargo test       # backend unit tests (defs.rs, git.rs, pages.rs, search.rs)
+    npm test                         # frontend tests (Vitest + jsdom)
+    cd src-tauri && cargo test       # backend tests (git ones need git installed)
     npm run tauri dev                # run the app (Vite on port 1420)
 
-There are no frontend tests. Check UI changes in the running app (see "Trying changes in the app").
+Frontend tests: `tests/unit` tests modules on their own; `tests/app` boots the whole frontend in jsdom against
+`tests/backend.ts`, a fake backend serving an in-memory folder (add a command there when the frontend starts
+invoking a new one). jsdom has no layout, so anything measured (scroll positions, sizes) still needs checking
+in the running app (see "Trying changes in the app"), as do visual changes.
 
 ## How the frontend fits together
 
@@ -48,6 +52,7 @@ There are no frontend tests. Check UI changes in the running app (see "Trying ch
 
 - `lib.rs` registers the commands; `read_file` picks the file kind by extension and size.
 - Keep parsing logic in pure functions with unit tests next to it (see `git.rs`, `search.rs`, `defs.rs`).
+  Tests that need files use `testutil::TempDir`; git tests build a repository in one.
 - Slow work runs in `spawn_blocking` or async commands, never on the main thread.
 
 ## Trying changes in the app

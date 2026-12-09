@@ -414,3 +414,34 @@ mod tests {
         assert!(!valid_name(""));
     }
 }
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    use crate::testutil::TempDir;
+
+    #[test]
+    fn finds_definitions_across_files_not_uses_or_imports() {
+        let d = TempDir::new("defs");
+        d.write("src/lib.rs", "pub fn parse_line(x: &str) {}\nfn other() { parse_line(\"a\") }\n");
+        d.write("web/app.ts", "import { parseLine } from './x';\nexport function parse_line() {}\n");
+        d.write("web/app.min.js", "function parse_line(){}");
+        d.write("out/gen.rs", "fn parse_line() {}\n");
+        d.write(".gitignore", "out/\n");
+        let hits = search_defs(d.path(), "parse_line", &|| false).unwrap();
+        let got: Vec<(&str, u64, &str)> = hits.iter().map(|h| (h.path.as_str(), h.line, h.kind)).collect();
+        assert_eq!(got, vec![("src/lib.rs", 1, "function"), ("web/app.ts", 2, "function")]);
+        assert_eq!(hits[0].col, (7, 17));
+    }
+
+    #[test]
+    fn names_that_are_not_identifiers_find_nothing() {
+        let d = TempDir::new("defs2");
+        d.write("a.rs", "fn x() {}\n");
+        for n in ["", "123", "a b", "a.b", "a(b"] {
+            assert!(search_defs(d.path(), n, &|| false).unwrap().is_empty(), "{n:?}");
+        }
+        assert!(search_defs(d.path(), "x", &|| true).unwrap().is_empty());
+    }
+}
+

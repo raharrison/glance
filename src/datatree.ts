@@ -120,7 +120,8 @@ export function parseJson(text: string): DNode {
 
 // ------------------------------------------------------------------ YAML
 
-async function parseYaml(text: string): Promise<DNode> {
+/** YAML (every document of a stream) with positions. */
+export async function parseYaml(text: string): Promise<DNode> {
   const Y = await import("yaml");
   const docs = Y.parseAllDocuments(text);
   // a file with no document (empty, only comments) is an empty stream

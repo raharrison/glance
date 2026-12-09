@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::{norm, spawn_index, AppState};
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 struct FsChanged {
     /// Absolute paths (forward slashes) of changed, non-ignored files/dirs
     paths: Vec<String>,
@@ -75,6 +75,53 @@ impl Ignores {
     }
 }
 
+/// What a burst of watcher events under `root` means for the UI: the files and folders that changed
+/// (not ignored ones, nor anything inside `.git`), whether the tree needs listing again and whether
+/// git status may have changed. None when nothing the UI shows was touched.
+fn triage(batch: Vec<notify::Result<notify::Event>>, root: &Path, ignores: &mut Ignores) -> Option<FsChanged> {
+    let mut paths = BTreeSet::new();
+    let mut structure = false;
+    let mut git = false;
+    let mut rescan = false;
+    for ev in batch.into_iter().flatten() {
+        if ev.need_rescan() {
+            rescan = true;
+            structure = true;
+            git = true;
+        }
+        if matches!(ev.kind, EventKind::Access(_)) {
+            continue;
+        }
+        let structural = matches!(
+            ev.kind,
+            EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) | EventKind::Any
+        );
+        for p in &ev.paths {
+            let Ok(rel) = p.strip_prefix(root) else { continue };
+            let rel_s = norm(rel);
+            if rel_s == ".git" || rel_s.starts_with(".git/") {
+                if rel_s == ".git/index" || rel_s == ".git/HEAD" || rel_s.starts_with(".git/refs/") {
+                    git = true;
+                }
+                continue;
+            }
+            if rel.components().any(|c| c.as_os_str() == ".git") {
+                continue; // nested repositories
+            }
+            ignores.invalidate(p);
+            if ignores.is_ignored(p, p.is_dir()) {
+                continue;
+            }
+            paths.insert(norm(p));
+            git = true;
+            if structural {
+                structure = true;
+            }
+        }
+    }
+    (!paths.is_empty() || git).then(|| FsChanged { paths: paths.into_iter().collect(), structure, git, rescan })
+}
+
 /// Shortest time between two rebuilds of the file index after changes
 const INDEX_GAP: Duration = Duration::from_secs(3);
 
@@ -132,50 +179,8 @@ pub fn start(app: AppHandle, st: Arc<AppState>, root: PathBuf, gen: u64) -> Opti
                 return;
             }
 
-            let mut paths = BTreeSet::new();
-            let mut structure = false;
-            let mut git = false;
-            let mut rescan = false;
-            for ev in batch.into_iter().flatten() {
-                if ev.need_rescan() {
-                    rescan = true;
-                    structure = true;
-                    git = true;
-                }
-                if matches!(ev.kind, EventKind::Access(_)) {
-                    continue;
-                }
-                let structural = matches!(
-                    ev.kind,
-                    EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) | EventKind::Any
-                );
-                for p in &ev.paths {
-                    let Ok(rel) = p.strip_prefix(&root) else { continue };
-                    let rel_s = norm(rel);
-                    if rel_s == ".git" || rel_s.starts_with(".git/") {
-                        if rel_s == ".git/index" || rel_s == ".git/HEAD" || rel_s.starts_with(".git/refs/") {
-                            git = true;
-                        }
-                        continue;
-                    }
-                    if rel.components().any(|c| c.as_os_str() == ".git") {
-                        continue; // nested repositories
-                    }
-                    ignores.invalidate(p);
-                    if ignores.is_ignored(p, p.is_dir()) {
-                        continue;
-                    }
-                    paths.insert(norm(p));
-                    git = true;
-                    if structural {
-                        structure = true;
-                    }
-                }
-            }
-            if paths.is_empty() && !git {
-                continue;
-            }
-            if structure {
+            let Some(changed) = triage(batch, &root, &mut ignores) else { continue };
+            if changed.structure {
                 if last_index.is_some_and(|t| t.elapsed() < INDEX_GAP) {
                     index_held = true;
                 } else {
@@ -183,8 +188,94 @@ pub fn start(app: AppHandle, st: Arc<AppState>, root: PathBuf, gen: u64) -> Opti
                     index(&mut last_index);
                 }
             }
-            let _ = app.emit("fs-changed", FsChanged { paths: paths.into_iter().collect(), structure, git, rescan });
+            let _ = app.emit("fs-changed", changed);
         }
     });
     Some(w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::TempDir;
+    use notify::event::{CreateKind, DataChange, AccessKind, Flag};
+    use notify::Event;
+
+    fn ignores(d: &TempDir) -> Ignores {
+        Ignores { root: d.path().to_path_buf(), cache: HashMap::new() }
+    }
+
+    fn ev(kind: EventKind, paths: &[PathBuf]) -> notify::Result<Event> {
+        let mut e = Event::new(kind);
+        for p in paths {
+            e = e.add_path(p.clone());
+        }
+        Ok(e)
+    }
+
+    const MODIFY: EventKind = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+    const CREATE: EventKind = EventKind::Create(CreateKind::File);
+
+    #[test]
+    fn gitignore_rules_from_every_folder() {
+        let d = TempDir::new("ign");
+        d.write(".gitignore", "*.log\nbuild/\n!keep.log\n");
+        d.write("sub/.gitignore", "local.txt\n");
+        d.write(".git/info/exclude", "secret.txt\n");
+        let mut ig = ignores(&d);
+        assert!(ig.is_ignored(&d.join("a.log"), false));
+        assert!(!ig.is_ignored(&d.join("keep.log"), false));
+        assert!(ig.is_ignored(&d.join("build"), true));
+        // inside an ignored folder: ignored, whatever the file
+        assert!(ig.is_ignored(&d.join("build/x/y.txt"), false));
+        assert!(ig.is_ignored(&d.join("sub/local.txt"), false));
+        assert!(!ig.is_ignored(&d.join("local.txt"), false));
+        assert!(ig.is_ignored(&d.join("secret.txt"), false));
+        assert!(!ig.is_ignored(&d.join("src/main.rs"), false));
+        // outside the root: never ignored (and no panic)
+        assert!(!ig.is_ignored(Path::new("C:/elsewhere/a.log"), false));
+    }
+
+    #[test]
+    fn edited_gitignore_rules_are_read_again() {
+        let d = TempDir::new("ign2");
+        d.write(".gitignore", "*.tmp\n");
+        let mut ig = ignores(&d);
+        assert!(ig.is_ignored(&d.join("a.tmp"), false));
+        let gi = d.write(".gitignore", "*.bak\n");
+        assert!(ig.is_ignored(&d.join("a.tmp"), false)); // cached
+        ig.invalidate(&gi);
+        assert!(!ig.is_ignored(&d.join("a.tmp"), false));
+        assert!(ig.is_ignored(&d.join("a.bak"), false));
+    }
+
+    #[test]
+    fn what_a_burst_of_events_means() {
+        let d = TempDir::new("triage");
+        d.write(".gitignore", "out/\n");
+        d.write("a.txt", "");
+        let mut ig = ignores(&d);
+        let mut run = |batch: Vec<notify::Result<Event>>| triage(batch, d.path(), &mut ig);
+
+        // an edit: the file, git may have changed, the tree is the same
+        let c = run(vec![ev(MODIFY, &[d.join("a.txt")])]).unwrap();
+        assert_eq!((c.paths, c.structure, c.git, c.rescan), (vec![d.s("a.txt")], false, true, false));
+        // a new file: the tree too; repeated events give the path once
+        let c = run(vec![ev(CREATE, &[d.join("new.txt")]), ev(MODIFY, &[d.join("new.txt")])]).unwrap();
+        assert_eq!((c.paths, c.structure), (vec![d.s("new.txt")], true));
+        // git's own files: only the ones that change status count, and they name no path
+        let c = run(vec![ev(MODIFY, &[d.join(".git/index")])]).unwrap();
+        assert_eq!((c.paths.len(), c.git, c.structure), (0, true, false));
+        assert!(run(vec![ev(MODIFY, &[d.join(".git/objects/ab/cdef")])]).is_none());
+        assert!(run(vec![ev(MODIFY, &[d.join(".git/refs/heads/main")])]).unwrap().git);
+        // ignored files, nested repositories, reads and paths elsewhere: nothing to tell
+        assert!(run(vec![ev(MODIFY, &[d.join("out/build.o")])]).is_none());
+        assert!(run(vec![ev(MODIFY, &[d.join("vendor/lib/.git/index")])]).is_none());
+        assert!(run(vec![ev(EventKind::Access(AccessKind::Any), &[d.join("a.txt")])]).is_none());
+        assert!(run(vec![ev(MODIFY, &[PathBuf::from("C:/elsewhere/x")])]).is_none());
+        assert!(run(vec![Err(notify::Error::generic("lost"))]).is_none());
+        // lost events: anything may have changed
+        let c = run(vec![Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan))]).unwrap();
+        assert!(c.rescan && c.structure && c.git);
+    }
 }

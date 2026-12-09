@@ -253,6 +253,16 @@ fn read_settled(path: &Path) -> Option<Option<String>> {
     None
 }
 
+/// What to tell the page about settings.json now holding `text` (None: the file was deleted).
+fn settings_message(text: Option<&str>) -> SettingsChanged {
+    match text.map(serde_json::from_str::<Value>) {
+        None => SettingsChanged { value: Some(Value::Object(Map::new())), error: None },
+        Some(Ok(v @ Value::Object(_))) => SettingsChanged { value: Some(v), error: None },
+        Some(Ok(_)) => SettingsChanged { value: None, error: Some("settings.json must contain a JSON object".into()) },
+        Some(Err(e)) => SettingsChanged { value: None, error: Some(format!("settings.json is not valid JSON: {e}")) },
+    }
+}
+
 /// Watch the folder of settings.json and report edits made outside the app.
 pub fn watch_settings(app: &AppHandle) {
     let store = app.state::<Store>();
@@ -293,13 +303,105 @@ pub fn watch_settings(app: &AppHandle) {
                 }
                 *last = text.clone();
             }
-            let msg = match text.as_deref().map(serde_json::from_str::<Value>) {
-                None => SettingsChanged { value: Some(Value::Object(Map::new())), error: None },
-                Some(Ok(v @ Value::Object(_))) => SettingsChanged { value: Some(v), error: None },
-                Some(Ok(_)) => SettingsChanged { value: None, error: Some("settings.json must contain a JSON object".into()) },
-                Some(Err(e)) => SettingsChanged { value: None, error: Some(format!("settings.json is not valid JSON: {e}")) },
-            };
-            let _ = app.emit("settings-changed", msg);
+            let _ = app.emit("settings-changed", settings_message(text.as_deref()));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::TempDir;
+
+    fn store(d: &TempDir) -> Store {
+        Store::with_dirs(d.join("config"), d.join("data"))
+    }
+
+    #[test]
+    fn fnv1a_is_the_standard_hash() {
+        assert_eq!(fnv1a(b""), 0xcbf29ce484222325);
+        assert_eq!(fnv1a(b"a"), 0xaf63dc4c8601ec8c);
+        assert_eq!(fnv1a(b"foobar"), 0x85944171f73967e8);
+    }
+
+    #[test]
+    fn session_files_are_named_by_folder_and_hash() {
+        let d = TempDir::new("store");
+        let s = store(&d);
+        let f = s.session_file("C:/Users/x/My Project!");
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("MyProject-") && name.ends_with(".json"), "{name}");
+        assert_eq!(f.parent().unwrap(), d.join("data").join("sessions"));
+        // the same folder in another case shares the file on Windows (whose file names ignore case);
+        // another folder does not
+        let lower = |p: PathBuf| p.to_string_lossy().to_lowercase();
+        assert_eq!(lower(s.session_file("c:/users/x/my project!")) == lower(f.clone()), cfg!(windows));
+        assert_ne!(s.session_file("C:/Users/y/My Project!"), f);
+        // drive roots and long names
+        assert!(s.session_file("C:/").file_name().unwrap().to_string_lossy().starts_with("root-"));
+        let long = s.session_file(&format!("C:/{}", "n".repeat(100)));
+        assert!(long.file_name().unwrap().len() < 70);
+    }
+
+    #[test]
+    fn writes_are_whole_and_read_back() {
+        let d = TempDir::new("write");
+        let s = store(&d);
+        let path = s.file(StoreFile::State);
+        let v = serde_json::json!({ "recentRoots": ["C:/a"], "n": 1 });
+        let text = s.write_json(&path, &v).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), v);
+        assert!(!path.with_extension("json.tmp").exists());
+        let mut warnings = Vec::new();
+        assert_eq!(read_object(&path, &mut warnings).0, v);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn missing_files_are_empty_and_corrupt_ones_moved_aside() {
+        let d = TempDir::new("corrupt");
+        let mut warnings = Vec::new();
+        let (v, text) = read_object(&d.join("none.json"), &mut warnings);
+        assert_eq!((v, text, warnings.len()), (serde_json::json!({}), None, 0));
+        for (name, body) in [("bad.json", "{ not json"), ("array.json", "[1, 2]")] {
+            let p = d.write(name, body);
+            let (v, _) = read_object(&p, &mut warnings);
+            assert_eq!(v, serde_json::json!({}));
+            assert!(!p.exists());
+            assert_eq!(std::fs::read_to_string(p.with_extension("json.bad")).unwrap(), body);
+        }
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("was not valid JSON"));
+    }
+
+    #[test]
+    fn load_and_boot_script() {
+        let d = TempDir::new("load");
+        let s = store(&d);
+        s.write_json(&s.file(StoreFile::Settings), &serde_json::json!({ "ui.theme": "midnight", "x": "</script>" })).unwrap();
+        d.write("data/state.json", "{oops");
+        let loaded = s.load();
+        assert_eq!(loaded.settings["ui.theme"], "midnight");
+        assert_eq!(loaded.state, serde_json::json!({}));
+        assert_eq!(loaded.warnings.len(), 1);
+        // the app's own copy of settings.json is noted, so its own writes are not taken for outside edits
+        assert!(s.settings_text.lock().unwrap().as_deref().unwrap().contains("midnight"));
+        let script = s.boot_script();
+        let json = script.strip_prefix("window.__GLANCE_STORE__ = ").unwrap().strip_suffix(';').unwrap();
+        let v: Value = serde_json::from_str(json).unwrap();
+        assert_eq!(v["settings"]["x"], "</script>");
+    }
+
+    #[test]
+    fn settings_edited_outside_the_app() {
+        let m = settings_message(Some(r#"{"editor.fontSize": 14}"#));
+        assert_eq!((m.value, m.error), (Some(serde_json::json!({"editor.fontSize": 14})), None));
+        // deleted: back to defaults
+        let m = settings_message(None);
+        assert_eq!(m.value, Some(serde_json::json!({})));
+        let m = settings_message(Some("[1]"));
+        assert_eq!((m.value, m.error.as_deref()), (None, Some("settings.json must contain a JSON object")));
+        let m = settings_message(Some("{,"));
+        assert!(m.value.is_none() && m.error.unwrap().starts_with("settings.json is not valid JSON"));
+    }
 }

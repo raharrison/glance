@@ -27,6 +27,10 @@
 
 ## Done
 
+- [x] Test suites: frontend tests with Vitest (unit tests of parsers, sanitising, settings, keys; app tests
+  booting the whole frontend against a fake backend: tabs, sessions, viewers, live reload, paging, search,
+  bookmarks, palette); backend tests for every module, git against real repositories (hooks and filters
+  from a repository never run), search, watcher, store and the asset protocol
 - [x] Release decisions: remote images in markdown previews behind a setting (off by default; Mermaid labels
   too); images, PDFs and media served from the open folder only (own asset protocol instead of Tauri's
   `**` scope); repositories owned by another user left to git's own ownership check
