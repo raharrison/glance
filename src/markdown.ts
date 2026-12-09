@@ -240,7 +240,14 @@ async function renderDiagrams(codes: HTMLElement[]) {
   } catch (e) {
     return toast(`Could not load Mermaid: ${e}`);
   }
-  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: isDarkTheme() ? "dark" : "default" });
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: isDarkTheme() ? "dark" : "default",
+    // Mermaid 12's themes give every node a light grey drop shadow and a gradient border, which look
+    // like a bevel on a dark page: flat shapes instead
+    themeVariables: { dropShadow: "none", useGradient: false },
+  });
   for (const code of codes) {
     const pre = code.parentElement;
     if (!pre?.isConnected) return;

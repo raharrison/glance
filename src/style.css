@@ -1401,6 +1401,9 @@ kbd {
 
 .markdown-body .mermaid-diagram { margin: 0 0 16px; text-align: center; overflow-x: auto; }
 .markdown-body .mermaid-diagram svg { max-width: 100%; height: auto; }
+/* flat shapes: some diagram types (sequence, class, state) draw a shadow filter, white on dark themes,
+   that no setting turns off (the CSS property beats the SVG attribute) */
+.markdown-body .mermaid-diagram svg * { filter: none !important; }
 .markdown-body .mermaid-error { margin: -8px 0 16px; font-size: 12px; color: var(--syn-name); }
 .markdown-body [data-math="block"] { margin: 0 0 16px; overflow-x: auto; overflow-y: hidden; }
 
