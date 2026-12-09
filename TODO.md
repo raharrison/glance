@@ -15,13 +15,6 @@
 - [ ] A pinned tab reopened with `Ctrl+Shift+T` comes back unpinned
 - [ ] KaTeX is held at 0.18 to share Mermaid's copy (one bundle instead of two); move up when Mermaid does
 
-## Release (last)
-
-- [ ] Auto-update (Tauri updater: needs a signing key and somewhere to publish releases)
-- [ ] Code signing of the installer and exe (unsigned: SmartScreen warns on first run)
-- [ ] "Open with Glance" in Windows 11's top-level menu (needs a packaged app with an IExplorerCommand;
-  the classic entry is under "Show more options")
-
 ## Decided against
 
 - Single-instance (a second launch reusing the running window): it would take over the window you already have

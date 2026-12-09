@@ -237,8 +237,8 @@ function renderAlt(t: Tab) {
 function renderWelcome() {
   welcomeEl.replaceChildren();
   const logo = el("div", "logo");
-  // the app icon's mark (src-tauri/icons): the sidebar block and the lines of a page
-  logo.innerHTML = `<svg viewBox="0 0 64 64" width="72" height="72"><rect x="9" y="11" width="15" height="42" rx="4" fill="currentColor"/><path d="M33 17h21M33 32h16M33 47h21" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></svg>`;
+  // the app icon's mark (src-tauri/icons): three fanned pages, a faint watermark
+  logo.innerHTML = `<svg viewBox="46 42 164 164" width="88" height="88"><g transform="translate(-5 2)"><rect x="86.2" y="66.9" width="83.6" height="110.2" rx="11.4" fill="currentColor" opacity=".55" transform="rotate(-16 128 207.1)"/><rect x="86.2" y="66.9" width="83.6" height="110.2" rx="11.4" fill="currentColor" opacity=".8"/><g transform="rotate(16 128 207.1)"><rect x="86.2" y="66.9" width="83.6" height="110.2" rx="11.4" fill="currentColor"/><path d="M103.3 97.3h49.4M103.3 120.1h34.2M103.3 142.9h43.7" stroke="var(--bg)" stroke-width="8.6" stroke-linecap="round"/></g></g></svg>`;
   welcomeEl.append(logo);
   if (!app.root) {
     const b = el("button", "btn primary", "Open Folder");
