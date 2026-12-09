@@ -2,7 +2,7 @@
 
 Glance is a read-only folder viewer for Windows: Tauri 2 (Rust backend in `src-tauri/src`) and a TypeScript
 frontend (`src`) built with Vite, using CodeMirror 6. No framework: modules build DOM with `el()` / `$()`
-from `util.ts`. README.md describes every feature and lists what each file does; TODO.md is the plan.
+from `util.ts`. README.md describes every feature and lists what each file does.
 
 ## Commands
 
@@ -75,6 +75,5 @@ Vite `node.exe` for this project is left running (a leftover Vite blocks the nex
 - Comments explain why or what something is for, in plain sentences; doc comments on exported functions.
 - British spelling in UI text and comments (colour, centre, normalise).
 - No em dashes anywhere (code, comments, docs, commit messages).
-- When a feature lands: update README.md (feature description, Keys table, Settings table, Layout) and move
-  its item in TODO.md to Done with a one-line summary.
+- When a feature lands: update README.md (feature description, Keys table, Settings table, Layout).
 - Commit messages: a short title, then a body describing what changed for the user, grouped by area.
