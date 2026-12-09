@@ -70,6 +70,18 @@ settings, sessions and recent folders are not touched:
 Stopping the dev run's shell does not always stop its children. Afterwards make sure no `glance.exe` or
 Vite `node.exe` for this project is left running (a leftover Vite blocks the next `tauri dev` on port 1420).
 
+## Releasing
+
+- The version is in three places: `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+  Leave the identifier `local.glance.viewer` alone: the data folders are named after it.
+- `npm run tauri build` makes the per-user NSIS installer in `src-tauri/target/release/bundle/nsis`. Its
+  File Explorer menu entries come from `src-tauri/windows/hooks.nsh` (added on install, removed on uninstall).
+- App icons: `src-tauri/icons` is generated with `npx tauri icon <1024px png>` (keep only the files already
+  there); the title bar and welcome screen draw the same mark as inline SVG (`index.html`, `views.ts`).
+- README screenshots (`docs/screenshots`) are taken of a made-up demo project whose git history has made-up
+  authors, never a real repository (blame and history would put real names in public images), at a fixed
+  1440x900 viewport through the DevTools protocol.
+
 ## Writing
 
 - Comments explain why or what something is for, in plain sentences; doc comments on exported functions.

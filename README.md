@@ -1,45 +1,71 @@
 # Glance
 
-A fast, read-only viewer for folders of code and everything else in them. Glance opens a folder and lets you
-browse, search and read it: code with highlighting, markdown with diagrams and maths, JSON / YAML trees, CSV
-tables, images, PDFs, audio, video, fonts, binary files as hex, and text files of any size. It knows git
-(changes, history, inline diff, blame) and remembers where you were in every folder.
+**A fast, read-only viewer for code folders on Windows.** Open a folder and browse, search and read it, with
+nothing to set up and nothing to break.
 
-It never edits files. Ctrl+E opens the current file at the cursor line in your editor.
+![Glance showing a Rust file with the file tree, git change markers, inline blame, sticky scroll and the minimap](docs/screenshots/code.png)
 
-Windows, built with Tauri 2 (Rust) and CodeMirror 6.
+## Why
 
-## Run, build, test
+A lot of the time you don't need an editor, you need to *look*: review a branch someone pushed, find where a
+setting is read, check what a config file says, follow a log, see who changed a line and why, or poke around a
+repository you just cloned.
 
-    npm install
-    npm run tauri dev          # dev mode; the frontend hot-reloads
-    npm run tauri build        # release exe and installer (see Installing)
-    npx tsc --noEmit           # type-check the frontend (and its tests)
-    npm test                   # frontend tests (Vitest, jsdom)
-    cd src-tauri && cargo test # backend tests (every module; git tests need git installed)
+Opening a full IDE for that means language servers starting up, extensions loading, indexers spinning, a
+project to "trust", and often gigabytes of memory, plus the chance of an accidental keystroke saving into a
+file you only meant to read. Glance is the other way round:
 
-Frontend tests are in `tests`: `tests/unit` for the parsers and helpers (JSON / YAML, CSV, outline, markdown
-sanitising, settings, keys...), `tests/app` for the whole frontend booted in jsdom against a fake backend
-(`tests/backend.ts`, an in-memory folder answering the app's commands): tabs, sessions, viewers, live reload,
-paging, search, bookmarks and the palette. Backend tests sit next to the code they test; the ones that need
-files or a git repository make them in a temporary folder (`testutil.rs`).
+- **Read-only.** It never writes to the files it shows. When you do want to change something, Ctrl+E opens the
+  file at the same line in your editor.
+- **Nothing running behind it.** No language servers, plugins, build tools or project files. It opens any
+  folder straight away, and search and go to definition work on the text itself, in any language.
+- **Small.** A 6.5 MB installer, one 17 MB program, no administrator rights needed.
+- **Reads everything in the folder,** not just code: markdown rendered with diagrams and maths, JSON / YAML as
+  trees, CSV as tables, images, PDFs, audio, video, fonts, binary files as hex, and logs of any size.
+- **Knows git.** Changed lines in the margin, inline blame, a file's history with renames, and changes against
+  HEAD inline.
+- **Remembers where you were** in every folder: tabs, cursor positions, expanded folders, bookmarks.
+- **Keeps to itself.** No telemetry, no update checks, no accounts. Markdown previews don't load images from
+  the internet unless you turn that on, and images, PDFs and media are only read from inside the open folder.
 
-## Installing
+## Screenshots
 
-`npm run tauri build` makes `src-tauri/target/release/bundle/nsis/Glance_<version>_x64-setup.exe`, an
-installer for the current user (no administrator rights needed). It installs Glance under
-`%LOCALAPPDATA%\Glance`, adds it to the Start menu and to Installed apps, installs WebView2 if Windows lacks
-it, and adds **Open with Glance** to File Explorer's right-click menu on folders, on the background of an open
-folder and on drives (on Windows 11 under "Show more options"). Uninstalling removes the menu entries too;
-the installer's hooks are in `src-tauri/windows/hooks.nsh`. The bare exe is in `src-tauri/target/release`.
+| | |
+|---|---|
+| ![Markdown preview with a Mermaid diagram, a table and maths](docs/screenshots/markdown.png) | ![Search in files with results grouped by file](docs/screenshots/search.png) |
+| **Markdown**, rendered: diagrams, tables, maths, highlighted code | **Search in files**: fast, grouped by file, F4 steps through results |
+| ![Uncommitted changes shown inline, with the Git panel](docs/screenshots/git.png) | ![Go to file with fuzzy matching](docs/screenshots/palette.png) |
+| **Git**: changes against HEAD inline, changed files and file history | **Go to file** (Ctrl+P): fuzzy, recent files first, `@` for symbols |
+| ![A JSON file as a collapsible tree](docs/screenshots/json.png) | ![A CSV file as a sortable table](docs/screenshots/csv.png) |
+| **JSON and YAML** as collapsible trees | **CSV** as a sortable table, any number of rows |
 
-Open a folder:
+## Install
 
-    glance.exe C:\path\to\project
+Windows 10 or 11 (64-bit). Download `Glance_<version>_x64-setup.exe` from the [Releases](../../releases)
+page and run it. It installs for your user account only (no administrator rights), adds Glance to the Start
+menu, installs Microsoft's WebView2 runtime if it is missing, and adds **Open with Glance** to File Explorer's
+right-click menu on folders, inside folders and on drives (on Windows 11 it is under "Show more options").
 
-or use Open Folder (Ctrl+O), or drop a folder onto the window (dropping a file opens it in a tab). With no
-folder given, the last one opens again with its tabs, cursor and scroll positions, expanded folders and
-bookmarks.
+The installer isn't code-signed yet, so Windows SmartScreen may say it "protected your PC": choose **More
+info**, then **Run anyway**. Uninstall from Settings > Apps like any other app; your settings are kept
+unless you tick the box to remove them.
+
+## Getting started
+
+Open a folder any of these ways:
+
+- right-click it in File Explorer and choose **Open with Glance**,
+- **Open Folder** (Ctrl+O) in Glance, or drop a folder onto the window,
+- from a terminal: `"%LOCALAPPDATA%\Glance\glance.exe" C:\path\to\project`.
+
+Started on its own, Glance reopens the last folder as you left it. Then:
+
+- **Ctrl+P** finds a file by name, **Ctrl+Shift+F** searches inside files, **Ctrl+Shift+P** lists every command.
+- **F12** (or Ctrl+click) goes to where a name is defined; **Alt+Left** comes back.
+- **Ctrl+E** opens the file in your editor at the cursor line (VS Code, Cursor, Windsurf, Zed, Sublime Text or
+  Notepad++, whichever is installed).
+
+# Features
 
 ## Browsing
 
@@ -187,9 +213,9 @@ not write to it.
 | `git.blame` | on | Inline blame |
 | `external.editor` | first found | Editor for Ctrl+E: VS Code, Cursor, Windsurf, Zed, Sublime Text or Notepad++ |
 
-## Saved files
+## Where Glance keeps things
 
-Written by `src-tauri/src/store.rs`, each atomically:
+Each file is written whole (never half-saved):
 
 - `%APPDATA%\local.glance.viewer\settings.json`: preferences, only the ones changed from their default.
 - `%LOCALAPPDATA%\local.glance.viewer\state.json`: recent folders, sidebar width, recently used commands,
@@ -200,6 +226,29 @@ Written by `src-tauri/src/store.rs`, each atomically:
 
 A file that is not valid JSON is moved aside to `*.json.bad` and reported at startup. Set `GLANCE_DATA_DIR` to
 keep all of them in another folder, e.g. for test runs.
+
+# Development
+
+## Building from source
+
+Needs Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for Windows.
+
+    npm install
+    npm run tauri dev          # run in development; the frontend reloads as you edit
+    npm run tauri build        # release build: the exe and the installer
+    npx tsc --noEmit           # type-check the frontend (and its tests)
+    npm test                   # frontend tests (Vitest, jsdom)
+    cd src-tauri && cargo test # backend tests (git tests need git installed)
+
+The build leaves the installer in `src-tauri/target/release/bundle/nsis` and the bare exe in
+`src-tauri/target/release`. The installer's Explorer menu entries are added and removed by
+`src-tauri/windows/hooks.nsh`.
+
+Frontend tests are in `tests`: `tests/unit` for the parsers and helpers (JSON / YAML, CSV, outline, markdown
+sanitising, settings, keys...), `tests/app` for the whole frontend booted in jsdom against a fake backend
+(`tests/backend.ts`, an in-memory folder answering the app's commands): tabs, sessions, viewers, live reload,
+paging, search, bookmarks and the palette. Backend tests sit next to the code they test; the ones that need
+files or a git repository make them in a temporary folder (`testutil.rs`).
 
 ## Layout
 
@@ -237,4 +286,9 @@ Frontend (`src`):
 Tests: `tests/setup.ts` (page markup, browser stand-ins, fake backend wiring), `tests/backend.ts`,
 `tests/unit/*.test.ts`, `tests/app/*.test.ts` (with `helpers.ts`); `vitest.config.ts`.
 
-File icons: [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).
+## Built with
+
+[Tauri 2](https://tauri.app) (Rust) and [CodeMirror 6](https://codemirror.net), with ripgrep's search
+engine, [marked](https://marked.js.org), [DOMPurify](https://github.com/cure53/DOMPurify),
+[Mermaid](https://mermaid.js.org) and [KaTeX](https://katex.org). File icons from
+[material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).
