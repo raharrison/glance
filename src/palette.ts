@@ -8,6 +8,7 @@ import { applyLoc, captureLoc, openFile } from "./tabs";
 import { recentFiles, recordNav } from "./session";
 import { allCommands, available, fullTitle, noteUsed, recentCommands, runCommand, shortcut, type Command } from "./commands";
 import { fileIcon, iconImg } from "./icons";
+import { lineOffsetOf } from "./pager";
 import { $, basename, el } from "./util";
 
 type FuzzyHit = { path: string; indices: number[]; recent: boolean };
@@ -260,12 +261,14 @@ function renderPalette() {
       palList.append(el("div", "pal-empty", app.active?.state ? "No matching symbols" : "Open a file to see its symbols"));
       return;
     }
+    // symbols have document lines; a page of a large file starts part way in
+    const off = app.active ? lineOffsetOf(app.active) : 0;
     palSyms.forEach(({ sym, idx }, i) => {
       const row = el("div", "pal-item" + (i === palSel ? " sel" : ""));
       const name = el("span", "pal-name");
       const chars = Array.from(sym.name);
       appendHighlighted(name, chars, 0, chars.length, new Set(idx));
-      row.append(el("span", `kind kind-${sym.kind}`, KIND_LABEL[sym.kind]), name, el("span", "pal-dir", `line ${sym.line}`));
+      row.append(el("span", `kind kind-${sym.kind}`, KIND_LABEL[sym.kind]), name, el("span", "pal-dir", `line ${sym.line + off}`));
       row.onmousedown = (e) => { e.preventDefault(); choosePalette(i); };
       palList.append(row);
     });

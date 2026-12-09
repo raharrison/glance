@@ -40,10 +40,10 @@ export function recordNav(loc?: Loc) {
   fwd = [];
 }
 
-/** Go back (-1) or forward (1). */
 /** Back/forward steps run one at a time, so fast key presses don't interleave. */
 const navQueue = serial();
 
+/** Go back (-1) or forward (1). */
 export const navigate = (dir: -1 | 1) => navQueue(() => step(dir));
 
 async function step(dir: -1 | 1) {
@@ -224,10 +224,6 @@ export function leaveRoot() {
   setBookmarks([]);
 }
 
-/**
- * Restore the saved session of `root` (just opened, tree listed). `current` says whether
- * `root` is still the folder being opened. Tabs read their files only when first shown.
- */
 /** Read the saved session of `root` (start it early: restoreSession takes the promise). The active
  *  tab's highlighter starts loading as soon as the session is read. */
 export const loadSession = (root: string) =>
@@ -237,6 +233,10 @@ export const loadSession = (root: string) =>
     return s;
   });
 
+/**
+ * Restore the saved session of `root` (just opened, tree listed). `current` says whether
+ * `root` is still the folder being opened. Tabs read their files only when first shown.
+ */
 export async function restoreSession(root: string, current: () => boolean, saved = loadSession(root)) {
   let s: Partial<Saved> = {};
   try {
@@ -247,8 +247,10 @@ export async function restoreSession(root: string, current: () => boolean, saved
   if (!current()) return;
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   recent = strings(s.recent).slice(0, RECENT_MAX);
-  let tabs = (Array.isArray(s.tabs) ? s.tabs : []).map(savedTab).filter((t): t is SavedTab => !!t);
-  let active: SavedTab | undefined = tabs[finite(s.active) ?? -1];
+  const all = (Array.isArray(s.tabs) ? s.tabs : []).map(savedTab);
+  // the index counts every saved tab, the ones dropped as invalid too
+  let active: SavedTab | undefined = all[finite(s.active) ?? -1] ?? undefined;
+  let tabs = all.filter((t): t is SavedTab => !!t);
   const [exist] = await Promise.all([
     tabs.length ? invoke<boolean[]>("paths_exist", { paths: tabs.map((t) => t.path) }).catch(() => tabs.map(() => true)) : [],
     tree.expandPaths(strings(s.expanded)),

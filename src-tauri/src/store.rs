@@ -102,8 +102,23 @@ impl Store {
         f.write_all(text.as_bytes()).map_err(err)?;
         f.sync_all().map_err(err)?;
         drop(f);
-        fs::rename(&tmp, path).map_err(err)?;
+        rename_retrying(&tmp, path).map_err(err)?;
         Ok(text)
+    }
+}
+
+/// `fs::rename`, tried a few times: on Windows replacing a file fails while another program (a virus
+/// scanner, an editor or the settings watcher reading it) has it open for a moment.
+fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut attempt = 0;
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if e.kind() == ErrorKind::PermissionDenied && attempt < 4 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            r => return r,
+        }
     }
 }
 
@@ -153,9 +168,10 @@ impl Store {
 }
 
 /// Settings and state as they are on disk now (after a reload of the page: the injected copy is old).
+/// Async so the file reads stay off the main thread (sync commands run there).
 #[tauri::command]
-pub fn store_load(store: State<'_, Store>) -> Loaded {
-    store.load()
+pub async fn store_load(store: State<'_, Store>) -> Result<Loaded, String> {
+    Ok(store.load())
 }
 
 /// Path of a store file, for opening it in an editor. A missing file is created as `{}` first.

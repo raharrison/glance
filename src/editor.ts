@@ -6,7 +6,7 @@ import {
 import { EditorState, Compartment, Prec, type Extension, type StateEffect } from "@codemirror/state";
 import { lineOffset } from "./lineoffset";
 import { syntaxHighlighting, bracketMatching, foldGutter, foldKeymap } from "@codemirror/language";
-import { search, searchKeymap, highlightSelectionMatches, gotoLine } from "@codemirror/search";
+import { search, searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { defaultKeymap } from "@codemirror/commands";
 import { createFindPanel, jumpField, setJump, resultHighlight, resultQueryOf, setResultQuery } from "./find";
 import { gitGutter } from "./gitgutter";
@@ -107,7 +107,8 @@ const common: Extension[] = [
   resultHighlight,
   blameField,
   defLinks,
-  keymap.of([{ key: "Mod-g", run: gotoLine }, ...searchKeymap, ...foldKeymap, ...defaultKeymap]),
+  // (keys of the app's commands, such as Ctrl+G and Ctrl+F, never get here: commands.ts takes them first)
+  keymap.of([...searchKeymap, ...foldKeymap, ...defaultKeymap]),
   syntaxHighlighting(codeHighlighter),
   editorTheme,
   EditorView.updateListener.of((u) => { if (u.selectionSet) onSelection(); }),

@@ -10,6 +10,9 @@ fn run_git_bytes(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = command("git")
         .arg("--no-optional-locks") // never touch .git/index, so our own watcher stays quiet
         .args(["-c", "core.quotepath=off"])
+        // a folder being viewed may come from anywhere: its .git/config must not get to run a
+        // program (an fsmonitor hook runs on every status / diff)
+        .args(["-c", "core.fsmonitor=false"])
         .args(args)
         .current_dir(cwd)
         .output()
@@ -31,6 +34,11 @@ fn split_path(path: &str) -> Option<(&Path, String)> {
 fn repo_path(dir: &Path, name: &str) -> Option<String> {
     let prefix = run_git(dir, &["rev-parse", "--show-prefix"])?;
     Some(format!("{}{name}", prefix.trim_end_matches(['\r', '\n'])))
+}
+
+/// A revision from the page must not be taken for an option of the git command it is passed to.
+fn valid_rev(rev: &str) -> bool {
+    !rev.is_empty() && !rev.starts_with('-')
 }
 
 /// Run blocking git work off the async runtime (None if it panicked).
@@ -149,6 +157,9 @@ pub async fn git_diff(path: String) -> Vec<Hunk> {
 /// The file at `rev`. `repo_path` (relative to the top of the repository) names the file as it was
 /// called then; without it, the file's current name is used.
 fn show_blocking(path: &str, rev: &str, repo_path: Option<&str>) -> Result<FileContent, String> {
+    if !valid_rev(rev) {
+        return Err(format!("bad revision: {rev}"));
+    }
     let (dir, name) = split_path(path).ok_or("bad path")?;
     let spec = match repo_path {
         Some(rp) => format!("{rev}:{rp}"),
@@ -162,7 +173,7 @@ fn show_blocking(path: &str, rev: &str, repo_path: Option<&str>) -> Result<FileC
         return Ok(FileContent::Large { size, binary: false });
     }
     let bytes = run_git_bytes(dir, &["cat-file", "blob", &spec]).ok_or_else(|| format!("could not read {spec}"))?;
-    Ok(decode_text(&bytes, size, false))
+    Ok(decode_text(bytes, size, false))
 }
 
 #[tauri::command]
@@ -192,7 +203,7 @@ const LOG_FORMAT: &str = "--format=%x1e%H%x1f%an%x1f%at%x1f%P%x1f%s";
 fn log_blocking(path: &str) -> Vec<Commit> {
     let Some((dir, name)) = split_path(path) else { return vec![] };
     let Some(current) = repo_path(dir, &name) else { return vec![] };
-    let args = ["--literal-pathspecs", "log", "--follow", "-n", LOG_MAX, "--no-color", LOG_FORMAT, "--name-status", "--", &name];
+    let args = ["--literal-pathspecs", "log", "--follow", "-n", LOG_MAX, "--no-color", "--no-textconv", LOG_FORMAT, "--name-status", "--", &name];
     run_git(dir, &args).map_or_else(Vec::new, |out| parse_log(&out, &current))
 }
 
@@ -244,13 +255,17 @@ pub struct Blame {
 
 /// Who last changed each line: of the file on disk, or of the file at `rev` (named `repo_path` there).
 fn blame_blocking(path: &str, rev: Option<&str>, repo_path: Option<&str>) -> Option<Blame> {
+    if rev.is_some_and(|r| !valid_rev(r)) {
+        return None;
+    }
     let (dir, name) = split_path(path)?;
     let target = match repo_path {
         // blame takes a path relative to the folder git runs in
         Some(rp) => format!("{}{rp}", run_git(dir, &["rev-parse", "--show-cdup"])?.trim_end_matches(['\r', '\n'])),
         None => name,
     };
-    let mut args = vec!["blame", "--porcelain"];
+    // textconv filters are programs named by the repository's config: not run for a viewer
+    let mut args = vec!["blame", "--porcelain", "--no-textconv"];
     args.extend(rev);
     args.extend(["--", &target]);
     run_git(dir, &args).map(|out| parse_blame(&out))
@@ -355,6 +370,16 @@ mod tests {
         assert_eq!((a.author.as_str(), a.summary.as_str(), a.path.as_str(), &a.parent), ("Ada", "first", "f.rs", &None));
         assert_eq!((bb.author.as_str(), bb.time), ("Bob Smith", 1700000100));
         assert_eq!(bb.parent, Some((A.into(), "dir/f with space.rs".into())));
+    }
+
+    #[test]
+    fn revisions_are_not_options() {
+        assert!(valid_rev("HEAD"));
+        assert!(valid_rev(A));
+        assert!(valid_rev("HEAD~1"));
+        assert!(!valid_rev(""));
+        assert!(!valid_rev("--output=x"));
+        assert!(!valid_rev("-p"));
     }
 
     #[test]

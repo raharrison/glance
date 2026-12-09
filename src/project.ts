@@ -65,7 +65,12 @@ export async function openRecentRoot(path: string) {
 }
 
 export async function pickFolder() {
-  const p = await openDialog({ directory: true, multiple: false });
+  let p: string | null;
+  try {
+    p = await openDialog({ directory: true, multiple: false });
+  } catch (e) {
+    return toast(String(e));
+  }
   if (typeof p === "string") await setRoot(p);
 }
 

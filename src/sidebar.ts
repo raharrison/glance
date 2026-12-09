@@ -13,7 +13,7 @@ import { getState, pathKey, setState } from "./store";
 import { renderMain } from "./views";
 import { showMenu } from "./menu";
 import { UI } from "./icons";
-import { runCommand } from "./commands";
+import { runCommand, shortcut } from "./commands";
 import { $, basename, winPath } from "./util";
 
 export const tree = new FileTree(
@@ -86,7 +86,7 @@ rootName.onclick = () => {
       action: () => { if (!app.root || pathKey(p) !== pathKey(app.root)) openRecentRoot(p); },
     })),
     "sep",
-    { label: "Open Folder...", shortcut: "Ctrl+O", action: () => pickFolder() },
+    { label: "Open Folder…", shortcut: shortcut("folder.open"), action: () => pickFolder() },
     { label: "Clear Recent Folders", action: () => { clearRecentRoots(); if (!app.active) renderMain(); } },
   ]);
 };

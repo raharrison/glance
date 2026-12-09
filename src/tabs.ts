@@ -222,7 +222,8 @@ export function applyLoc(t: Tab, loc: Loc) {
   const doc = st.doc;
   const clamp = (n: number) => Math.max(1, Math.min(Math.round(n - off), doc.lines));
   const ln = doc.line(clamp(loc.line));
-  const head = Math.min(ln.from + (loc.col ?? 0), ln.to);
+  // (a session file edited by hand may hold any number)
+  const head = Math.max(ln.from, Math.min(ln.from + Math.round(loc.col ?? 0), ln.to));
   const top = doc.line(clamp(loc.top ?? loc.line)).from;
   if (app.shownTab === t) {
     view.dispatch({ selection: { anchor: head }, effects: EditorView.scrollIntoView(top, { y: "start" }) });
@@ -392,8 +393,9 @@ export function closeAllTabs() {
 export function cycleTab(dir: number) {
   const n = app.tabs.length;
   if (!n) return;
-  const i = app.active ? app.tabs.indexOf(app.active) : 0;
-  activate(app.tabs[(i + dir + n) % n]);
+  const i = app.active ? app.tabs.indexOf(app.active) : -1;
+  // no tab active (a restored session without one): the first or the last
+  activate(app.tabs[i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n]);
 }
 
 // turning preview tabs off keeps the current preview tab open as a regular one

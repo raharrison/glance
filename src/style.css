@@ -596,7 +596,7 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 /* fonts (fontview.ts) */
 .fv { flex: 1; min-height: 0; overflow: auto; padding: 8px 28px 32px; color: var(--fg); }
 .fv-input {
-  flex: 0 1 360px; min-width: 120px; background: var(--bg-input, rgba(var(--ov), 0.06)); color: var(--fg);
+  flex: 0 1 360px; min-width: 120px; background: rgba(var(--ov), 0.06); color: var(--fg);
   border: 1px solid var(--border-soft); border-radius: 4px; padding: 3px 8px; font: inherit; outline: none;
 }
 .fv-input:focus { border-color: var(--accent); }

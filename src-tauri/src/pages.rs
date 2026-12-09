@@ -32,9 +32,10 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
 fn read_range(path: &Path, offset: u64, len: u64) -> io::Result<Vec<u8>> {
     let mut f = File::open(path)?;
     f.seek(SeekFrom::Start(offset))?;
-    let mut buf = vec![0; len.min(MAX_RANGE) as usize];
-    let n = read_full(&mut f, &mut buf)?;
-    buf.truncate(n);
+    // `take` + `read_to_end` rather than a zeroed buffer of `len`: a range asked for past the end
+    // (or a small file) allocates only what is there
+    let mut buf = Vec::new();
+    f.take(len.min(MAX_RANGE)).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
@@ -61,15 +62,39 @@ pub(crate) struct PageIndex {
     total_lines: u64,
 }
 
-/// Pages of about `page` bytes, each starting after a line break. A line longer than two pages
-/// is cut (at a UTF-8 character boundary within the chunk being read), so no page gets huge.
+/// Pages of about `page` bytes, each starting after a line break. A line that runs on for more
+/// than two pages is cut (at the first UTF-8 character boundary from there), so no page gets huge.
 /// `r` is read from file offset `from`, which starts line `line` (a page start of an earlier index).
-fn index(mut r: impl Read, page: u64, from: u64, line: u64) -> io::Result<PageIndex> {
-    let mut buf = vec![0u8; 1 << 20];
+fn index(r: impl Read, page: u64, from: u64, line: u64) -> io::Result<PageIndex> {
+    index_chunked(r, page, from, line, 1 << 20)
+}
+
+/// `index`, reading `chunk` bytes at a time. Where pages start does not depend on `chunk`, so an
+/// index resumed from a page start agrees with the full one.
+fn index_chunked(mut r: impl Read, page: u64, from: u64, line: u64, chunk: usize) -> io::Result<PageIndex> {
+    let mut buf = vec![0u8; chunk];
     let (mut starts, mut lines) = (vec![from], vec![line]);
     let mut line = line;
     let mut pos = from;
     let mut last = from;
+    // Cut the current line at the first character boundary at or after `last + 2 * page` while
+    // `upto` (a line break, or the end of the chunk) lies beyond that. A boundary is only known
+    // inside the chunk: one that would fall on the chunk's end waits for the next chunk.
+    let cut = |chunk: &[u8], pos: u64, upto: u64, last: &mut u64, starts: &mut Vec<u64>, lines: &mut Vec<u64>, line: u64| {
+        while upto > *last + 2 * page {
+            let mut k = (*last + 2 * page).saturating_sub(pos) as usize;
+            while k < chunk.len() && chunk[k] & 0xC0 == 0x80 {
+                k += 1;
+            }
+            let at = pos + k as u64;
+            if k >= chunk.len() || at >= upto {
+                break;
+            }
+            starts.push(at);
+            lines.push(line);
+            *last = at;
+        }
+    };
     loop {
         let n = read_full(&mut r, &mut buf)?;
         if n == 0 {
@@ -77,6 +102,7 @@ fn index(mut r: impl Read, page: u64, from: u64, line: u64) -> io::Result<PageIn
         }
         let chunk = &buf[..n];
         for i in memchr::memchr_iter(b'\n', chunk) {
+            cut(chunk, pos, pos + i as u64, &mut last, &mut starts, &mut lines, line);
             let next = pos + i as u64 + 1;
             line += 1;
             if next - last >= page {
@@ -85,22 +111,8 @@ fn index(mut r: impl Read, page: u64, from: u64, line: u64) -> io::Result<PageIn
                 last = next;
             }
         }
-        // no line break for two pages: cut the line. No break lies after last + page here (it
-        // would have started a page), so the cut is on the current line.
         let end = pos + n as u64;
-        while end - last > 2 * page {
-            let mut cut = last + page;
-            if cut >= pos {
-                let mut k = (cut - pos) as usize;
-                while k < n && chunk[k] & 0xC0 == 0x80 {
-                    k += 1;
-                }
-                cut = pos + k as u64;
-            }
-            starts.push(cut);
-            lines.push(line);
-            last = cut;
-        }
+        cut(chunk, pos, end, &mut last, &mut starts, &mut lines, line);
         pos = end;
     }
     // a page that would start at the very end has nothing in it
@@ -176,6 +188,38 @@ mod tests {
         let text = "é".repeat(40);
         let p = idx(&text, 7);
         assert!(p.starts.iter().all(|&s| text.is_char_boundary(s as usize)), "{:?}", p.starts);
+    }
+
+    #[test]
+    fn long_line_cuts_do_not_depend_on_chunk_size() {
+        // a long line of 2-byte characters with a few line breaks, read in chunks of every size:
+        // cuts land on character boundaries and the pages are the same as reading it at once
+        let text = format!("ab\n{}\ncd\n{}", "é".repeat(30), "ü".repeat(17));
+        let whole = index_chunked(text.as_bytes(), 7, 0, 1, 1 << 16).unwrap();
+        assert!(whole.starts.iter().all(|&s| text.is_char_boundary(s as usize)), "{:?}", whole.starts);
+        assert!(whole.starts.windows(2).all(|w| w[1] - w[0] <= 2 * 7 + 1), "{:?}", whole.starts);
+        for chunk in 1..20 {
+            let p = index_chunked(text.as_bytes(), 7, 0, 1, chunk).unwrap();
+            assert_eq!(p, whole, "chunk {chunk}");
+        }
+        // resumed from any page start
+        for (k, (&from, &line)) in whole.starts.iter().zip(&whole.lines).enumerate() {
+            let tail = index_chunked(&text.as_bytes()[from as usize..], 7, from, line, 3).unwrap();
+            assert_eq!(tail.starts, whole.starts[k..]);
+            assert_eq!(tail.lines, whole.lines[k..]);
+        }
+    }
+
+    #[test]
+    fn read_range_stops_at_the_end() {
+        let dir = std::env::temp_dir().join(format!("glance-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("r.txt");
+        std::fs::write(&f, b"hello world").unwrap();
+        assert_eq!(read_range(&f, 6, 100).unwrap(), b"world");
+        assert_eq!(read_range(&f, 50, 100).unwrap(), b"");
+        assert_eq!(read_range(&f, 0, 5).unwrap(), b"hello");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -24,7 +24,9 @@ fn exists(p: &Path) -> bool {
 
 fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
+    // only absolute entries: a relative one ("." or "") would find a program in the current
+    // folder, which may be the (untrusted) folder being viewed
+    for dir in std::env::split_paths(&path).filter(|d| d.is_absolute()) {
         for ext in [".exe", ".cmd", ".bat", ".com"] {
             let c = dir.join(format!("{name}{ext}"));
             if exists(&c) {
@@ -97,10 +99,26 @@ fn win_path(p: &str) -> String {
     p.replace('/', "\\")
 }
 
+/// Files the default app would run rather than show (Windows Script Host runs `.js` and `.vbs`).
+fn runs_when_opened(path: &str) -> bool {
+    const EXTS: &[&str] = &[
+        "exe", "com", "scr", "pif", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msp",
+        "lnk", "url", "cpl", "jar", "reg", "application", "appref-ms", "ps1", "msc", "scf", "inf",
+    ];
+    Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|e| EXTS.contains(&e.as_str()))
+}
+
 #[tauri::command]
 pub async fn open_in_editor(editor: String, path: String, line: u32, col: u32) -> Result<(), String> {
     let file = win_path(&path);
     if editor == "default" {
+        // a viewer must not run the files it shows: "open in editor" on a script would run it
+        if runs_when_opened(&file) {
+            return Err("This kind of file would be run, not opened, by its default app; choose an editor in Settings".into());
+        }
         // ShellExecute; `explorer.exe <file>` would misparse paths containing commas
         return tauri_plugin_opener::open_path(&file, None::<&str>).map_err(|e| e.to_string());
     }
@@ -140,4 +158,19 @@ pub async fn open_terminal(dir: String) -> Result<(), String> {
         }
     };
     res.map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_and_scripts_are_not_opened_with_the_default_app() {
+        for p in ["C:/a/setup.EXE", "C:/a/build.cmd", "C:/a/x.js", "C:/a/y.vbs", "C:/a/link.lnk", "C:/a/z.ps1"] {
+            assert!(runs_when_opened(p), "{p}");
+        }
+        for p in ["C:/a/readme.md", "C:/a/main.ts", "C:/a/data.json", "C:/a/Makefile", "C:/a/x.jsx"] {
+            assert!(!runs_when_opened(p), "{p}");
+        }
+    }
 }

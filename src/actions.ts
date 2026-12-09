@@ -27,6 +27,11 @@ import { setFollow } from "./follow";
 const hasTab = () => !!app.active;
 const hasRoot = () => !!app.root;
 const editorShown = () => isShown(app.active);
+/** Focus is in a text box outside the editor (sidebar search, palette, settings): it keeps keys it has a use for */
+const inTextBox = () => {
+  const a = document.activeElement;
+  return !!a?.closest("input, select, textarea") && !a.closest(".cm-editor");
+};
 
 // ------------------------------------------------------------------ files and folders
 
@@ -138,8 +143,7 @@ command({
   id: "editor.find", category: "Find", title: "Find in File", keys: ["Ctrl+F"],
   when: () => !!app.active,
   run: () => {
-    // text boxes outside the editor (sidebar search, palette, settings) keep the key
-    if (document.activeElement?.closest("input, select, textarea") && !document.activeElement.closest(".cm-editor")) return false;
+    if (inTextBox()) return false;
     const t = app.active!;
     if (t.rich?.mode === "preview") setRichMode(t, "source", false);
     if (!isShown(t)) return;
@@ -169,7 +173,11 @@ command({ id: "view.toggleWhitespace", category: "View", title: "Toggle Whitespa
 command({
   id: "view.togglePreview", category: "View", title: "Toggle Preview / Source", keys: ["Ctrl+Shift+V"],
   when: () => !!app.active?.rich,
-  run: () => { const t = app.active!; setRichMode(t, t.rich!.mode === "preview" ? "source" : "preview"); },
+  run: () => {
+    if (inTextBox()) return false; // paste as plain text
+    const t = app.active!;
+    setRichMode(t, t.rich!.mode === "preview" ? "source" : "preview");
+  },
 });
 // Ctrl+Shift+= types "+", and so does the numpad key
 command({ id: "view.zoomIn", category: "View", title: "Zoom In", keys: ["Ctrl+=", "Ctrl+Shift++", "Ctrl++"], run: () => zoom(1) });
@@ -219,8 +227,8 @@ command({
 command({
   id: "dev.startupTimings", category: "Developer", title: "Startup Timings",
   run: async () => {
-    const t = await startupTimings();
-    toast(t.map((x) => `${Math.round(x.ms).toString().padStart(5)} ms  ${x.name}`).join("\n"), 15000);
+    const t = await startupTimings().catch((e) => { toast(String(e)); return null; });
+    if (t) toast(t.map((x) => `${Math.round(x.ms).toString().padStart(5)} ms  ${x.name}`).join("\n"), 15000);
   },
 });
 

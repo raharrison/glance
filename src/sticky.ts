@@ -61,20 +61,27 @@ function pinned(view: EditorView, max: number): Scope[] {
   return chain;
 }
 
+/** Characters of a pinned line drawn at most (a minified file can have megabytes on one line) */
+const LINE_MAX = 1000;
+
 /** The text of a line with syntax highlighting. */
 function highlighted(state: EditorState, line: Line): DocumentFragment {
   const frag = document.createDocumentFragment();
+  const end = Math.min(line.to, line.from + LINE_MAX);
   let pos = line.from;
   const text = (a: number, b: number) => frag.append(state.sliceDoc(a, b));
   highlightTree(syntaxTree(state), codeHighlighter, (from, to, cls) => {
+    from = Math.max(from, pos);
+    to = Math.min(to, end);
+    if (to <= from) return;
     if (from > pos) text(pos, from);
     const s = document.createElement("span");
     s.className = cls;
     s.textContent = state.sliceDoc(from, to);
     frag.append(s);
     pos = to;
-  }, line.from, line.to);
-  if (pos < line.to) text(pos, line.to);
+  }, line.from, end);
+  if (pos < end) text(pos, end);
   return frag;
 }
 

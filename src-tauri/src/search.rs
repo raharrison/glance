@@ -159,19 +159,19 @@ pub(crate) async fn fuzzy_find(
     scored.truncate(limit);
 
     let mut out = Vec::with_capacity(scored.len());
-    let mut idx = Vec::new();
     for (_, i, picked) in scored {
-        idx.clear();
-        match (&segments, picked) {
-            (Some(sq), Some(picked)) => idx = sq.indices(&index[i], &picked, &mut matcher, &mut buf),
+        let mut idx = match (&segments, picked) {
+            (Some(sq), Some(picked)) => sq.indices(&index[i], &picked, &mut matcher, &mut buf),
             _ => {
+                let mut idx = Vec::new();
                 pattern.indices(Utf32Str::new(&index[i], &mut buf), &mut matcher, &mut idx);
+                idx
             }
-        }
+        };
         idx.sort_unstable();
         idx.dedup();
         let recent = recent.contains_key(index[i].as_str());
-        out.push(FuzzyHit { path: index[i].clone(), indices: idx.clone(), recent });
+        out.push(FuzzyHit { path: index[i].clone(), indices: idx, recent });
     }
     Ok(out)
 }

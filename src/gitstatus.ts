@@ -45,7 +45,12 @@ export async function refreshGit() {
   const r = app.root;
   if (!r) return;
   const seq = ++gitSeq;
-  const st = await invoke<{ branch: string | null; head: string | null; files: [string, string][] }>("git_status", { root: r });
+  let st: { branch: string | null; head: string | null; files: [string, string][] };
+  try {
+    st = await invoke("git_status", { root: r });
+  } catch {
+    return; // git unavailable or the folder is gone: keep what is shown
+  }
   if (seq !== gitSeq || r !== app.root) return; // a newer refresh (or another folder) won
   const headMoved = st.head !== app.gitHead;
   app.gitFiles = new Map(st.files);
@@ -68,7 +73,17 @@ export async function refreshGit() {
 export async function updateTabGit(t: Tab) {
   // a page of a large file: git's line numbers are the whole file's
   if (!t.state || t.rev || t.page) return;
-  const hunks = hasChanges(t.path) ? await invoke<Hunk[]>("git_diff", { path: t.path }) : [];
+  const version = t.version;
+  let hunks: Hunk[] = [];
+  if (hasChanges(t.path)) {
+    try {
+      hunks = await invoke<Hunk[]>("git_diff", { path: t.path });
+    } catch {
+      return;
+    }
+  }
+  // the file was read again meanwhile: the newer read asks for its own hunks
+  if (t.version !== version || !t.state) return;
   if (!hunks.length && !t.hunks?.length) return;
   t.hunks = hunks;
   dispatchTab(t, setGitHunks.of(hunks));
@@ -168,7 +183,12 @@ export async function ensureBlame(t: Tab | null) {
   const key = blameKey(t);
   if (t.blameKey === key) return;
   t.blameKey = key;
-  const b = await invoke<Blame | null>("git_blame", { path: t.path, rev: t.rev?.sha ?? null, repoPath: t.rev?.path || null });
+  let b: Blame | null;
+  try {
+    b = await invoke<Blame | null>("git_blame", { path: t.path, rev: t.rev?.sha ?? null, repoPath: t.rev?.path || null });
+  } catch {
+    return; // not asked again for this version: the cursor moving would retry it on every step
+  }
   // the file may have been reloaded (or HEAD moved) meanwhile: this blame is for an older version then
   if (blameKey(t) !== key || t.blameKey !== key || !app.tabs.includes(t)) return;
   dispatchTab(t, setBlame.of(b));

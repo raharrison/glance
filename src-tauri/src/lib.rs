@@ -1,3 +1,4 @@
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc;
@@ -176,28 +177,34 @@ struct Entry {
     is_dir: bool,
 }
 
-#[tauri::command]
-async fn list_dir(path: String, show_ignored: bool) -> Result<Vec<Entry>, String> {
-    let dir = PathBuf::from(&path);
+fn list_dir_blocking(dir: &Path, show_ignored: bool) -> Vec<Entry> {
     let mut out = Vec::new();
-    for r in walker(&dir, show_ignored).max_depth(Some(1)).build() {
+    for r in walker(dir, show_ignored).max_depth(Some(1)).build() {
         let Ok(e) = r else { continue };
         if e.depth() == 0 {
             continue;
         }
-        let is_dir = e.file_type().is_some_and(|t| t.is_dir());
+        // a symlink or junction to a folder (common on Windows: pnpm's node_modules, profile
+        // folders) opens as a folder; the tree only lists it when expanded, so loops are harmless
+        let is_dir = e
+            .file_type()
+            .is_some_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir()));
         out.push(Entry {
             name: e.file_name().to_string_lossy().into_owned(),
             path: norm(e.path()),
             is_dir,
         });
     }
-    out.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
-    Ok(out)
+    // cached key: one lowercase copy per entry rather than two per comparison
+    out.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
+    out
+}
+
+#[tauri::command]
+async fn list_dir(path: String, show_ignored: bool) -> Result<Vec<Entry>, String> {
+    tauri::async_runtime::spawn_blocking(move || list_dir_blocking(Path::new(&path), show_ignored))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------- file reading
@@ -237,20 +244,30 @@ fn is_font(ext: &str) -> bool {
     matches!(ext, "ttf" | "otf" | "woff" | "woff2")
 }
 
-fn decode_utf16(bytes: &[u8], le: bool) -> String {
-    let units: Vec<u16> = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&c| if le { u16::from_le_bytes(c) } else { u16::from_be_bytes(c) })
-        .collect();
-    String::from_utf16_lossy(&units)
+/// UTF-16 text, and whether anything had to be replaced (unpaired surrogates, an odd last byte).
+fn decode_utf16(bytes: &[u8], le: bool) -> (String, bool) {
+    let (units, rest) = bytes.as_chunks::<2>();
+    let units = units.iter().map(|&c| if le { u16::from_le_bytes(c) } else { u16::from_be_bytes(c) });
+    let mut lossy = !rest.is_empty();
+    let mut out = String::with_capacity(bytes.len() / 2);
+    for c in char::decode_utf16(units) {
+        out.push(c.unwrap_or_else(|_| {
+            lossy = true;
+            char::REPLACEMENT_CHARACTER
+        }));
+    }
+    (out, lossy)
 }
 
 #[tauri::command]
 async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
-    let p = PathBuf::from(&path);
-    let size = std::fs::metadata(&p).map_err(|e| e.to_string())?.len();
+    tauri::async_runtime::spawn_blocking(move || read_file_blocking(Path::new(&path), force))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn read_file_blocking(p: &Path, force: bool) -> Result<FileContent, String> {
+    let size = std::fs::metadata(p).map_err(|e| e.to_string())?.len();
     let ext = p
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -274,21 +291,30 @@ async fn read_file(path: String, force: bool) -> Result<FileContent, String> {
         return Ok(FileContent::Font { size });
     }
 
-    if size > MAX_TEXT_BYTES && !force {
-        return Ok(FileContent::Large { size, binary: pages::looks_binary(&p).map_err(|e| e.to_string())? });
+    // Never read a huge file whole, even when forced ("Open as text" on a binary file that has
+    // grown since): a forced one is paged as text instead.
+    if size > MAX_TEXT_BYTES {
+        let binary = !force && pages::looks_binary(p).map_err(|e| e.to_string())?;
+        return Ok(FileContent::Large { size, binary });
     }
-    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
-    Ok(decode_text(&bytes, size, force))
+    // capped too: the file may have grown since `metadata`
+    let mut bytes = Vec::with_capacity(size as usize);
+    std::fs::File::open(p)
+        .and_then(|f| f.take(MAX_TEXT_BYTES).read_to_end(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    Ok(decode_text(bytes, size, force))
 }
 
 /// File bytes as text (UTF-8, or UTF-16 with a byte order mark), or Binary when they look like it
 /// (unless `force`). Also used for file versions read from git.
-pub(crate) fn decode_text(bytes: &[u8], size: u64, force: bool) -> FileContent {
+pub(crate) fn decode_text(mut bytes: Vec<u8>, size: u64, force: bool) -> FileContent {
     if bytes.starts_with(&[0xFF, 0xFE]) {
-        return FileContent::Text { content: decode_utf16(&bytes[2..], true), size, lossy: false, encoding: "UTF-16 LE" };
+        let (content, lossy) = decode_utf16(&bytes[2..], true);
+        return FileContent::Text { content, size, lossy, encoding: "UTF-16 LE" };
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        return FileContent::Text { content: decode_utf16(&bytes[2..], false), size, lossy: false, encoding: "UTF-16 BE" };
+        let (content, lossy) = decode_utf16(&bytes[2..], false);
+        return FileContent::Text { content, size, lossy, encoding: "UTF-16 BE" };
     }
 
     let head = &bytes[..bytes.len().min(8192)];
@@ -296,10 +322,13 @@ pub(crate) fn decode_text(bytes: &[u8], size: u64, force: bool) -> FileContent {
         return FileContent::Binary { size };
     }
 
-    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let (content, lossy) = match std::str::from_utf8(body) {
-        Ok(s) => (s.to_owned(), false),
-        Err(_) => (String::from_utf8_lossy(body).into_owned(), true),
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        bytes.drain(..3);
+    }
+    // valid UTF-8 (the usual case) becomes the String without a copy
+    let (content, lossy) = match String::from_utf8(bytes) {
+        Ok(s) => (s, false),
+        Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
     };
     FileContent::Text { content, size, lossy, encoding: "UTF-8" }
 }
@@ -408,4 +437,70 @@ window.__GLANCE_ROOT__ = {root};", store.boot_script());
         ])
         .run(tauri::generate_context!())
         .expect("error while running Glance");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// (content, lossy, encoding) of a Text result
+    fn text(bytes: &[u8], force: bool) -> Option<(String, bool, &'static str)> {
+        match decode_text(bytes.to_vec(), bytes.len() as u64, force) {
+            FileContent::Text { content, lossy, encoding, .. } => Some((content, lossy, encoding)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn utf8_with_and_without_bom() {
+        assert_eq!(text(b"caf\xc3\xa9", false), Some(("café".into(), false, "UTF-8")));
+        assert_eq!(text(b"\xef\xbb\xbfhi", false), Some(("hi".into(), false, "UTF-8")));
+        assert_eq!(text(b"a\xffb", false), Some(("a\u{fffd}b".into(), true, "UTF-8")));
+        assert_eq!(text(b"", false), Some((String::new(), false, "UTF-8")));
+    }
+
+    #[test]
+    fn utf16_by_bom() {
+        assert_eq!(text(b"\xff\xfeh\0i\0", false), Some(("hi".into(), false, "UTF-16 LE")));
+        assert_eq!(text(b"\xfe\xff\0h\0i", false), Some(("hi".into(), false, "UTF-16 BE")));
+        // an unpaired surrogate or an odd last byte is reported as lossy
+        assert_eq!(text(b"\xff\xfeh\0\x00\xd8", false), Some(("h\u{fffd}".into(), true, "UTF-16 LE")));
+        assert_eq!(text(b"\xff\xfeh\0i", false), Some(("h".into(), true, "UTF-16 LE")));
+    }
+
+    #[test]
+    fn nul_bytes_are_binary_unless_forced() {
+        assert!(matches!(decode_text(b"a\0b".to_vec(), 3, false), FileContent::Binary { size: 3 }));
+        assert_eq!(text(b"a\0b", true), Some(("a\0b".into(), false, "UTF-8")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn roots_are_normalised() {
+        assert_eq!(norm_root(Path::new(r"C:\")), "C:/");
+        assert_eq!(norm_root(Path::new(r"C:\Users\x\")), "C:/Users/x");
+        assert_eq!(norm_root(Path::new("C:/a/b")), "C:/a/b");
+        assert_eq!(norm_root(Path::new(r"\\server\share\dir")), "//server/share/dir");
+    }
+
+    #[test]
+    fn symlinked_folders_list_as_folders() {
+        let dir = std::env::temp_dir().join(format!("glance-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Real")).unwrap();
+        std::fs::write(dir.join("b.txt"), "x").unwrap();
+        std::fs::write(dir.join("A.txt"), "x").unwrap();
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(dir.join("Real"), dir.join("link")).is_ok();
+        #[cfg(not(windows))]
+        let linked = std::os::unix::fs::symlink(dir.join("Real"), dir.join("link")).is_ok();
+        let got: Vec<(String, bool)> = list_dir_blocking(&dir, true).into_iter().map(|e| (e.name, e.is_dir)).collect();
+        let mut want = vec![("Real".to_string(), true), ("A.txt".into(), false), ("b.txt".into(), false)];
+        // creating symlinks on Windows needs developer mode or admin rights
+        if linked {
+            want.insert(1, ("link".into(), true));
+        }
+        assert_eq!(got, want);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

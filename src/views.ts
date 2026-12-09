@@ -152,9 +152,9 @@ export function showAnchor(t: Tab, anchor: string) {
   if (app.shownRich === t) scrollToAnchor(richEl, anchor);
 }
 
-// links inside the markdown preview
+// links inside the markdown preview (image map areas are links too)
 function linkTarget(e: MouseEvent) {
-  const a = (e.target as HTMLElement).closest("a");
+  const a = (e.target as Element).closest("a, area");
   if (a) e.preventDefault(); // never let the webview navigate or open a window
   return a?.getAttribute("href");
 }
@@ -335,7 +335,7 @@ export function renderCrumbs() {
     const seg = el("div", "segmented");
     for (const mode of ["preview", "source"] as const) {
       const b = el("button", t.rich.mode === mode ? "on" : "", mode === "preview" ? PREVIEW_LABEL[t.rich.kind] : "Source");
-      b.title = "Toggle preview / source (Ctrl+Shift+V)";
+      b.title = `Toggle preview / source (${shortcut("view.togglePreview")})`;
       b.onclick = () => setRichMode(t, mode);
       seg.append(b);
     }
@@ -356,7 +356,8 @@ export function renderCrumbs() {
   } else if (t.state && (t.diff || hasChanges(t.path))) {
     const d = el("button", "icon-btn" + (t.diff ? " on" : ""));
     d.innerHTML = UI.diff;
-    d.title = t.diff ? "Hide changes" : "Show changes against HEAD (Alt+F5 / Shift+Alt+F5: next / previous change)";
+    d.title = t.diff ? "Hide changes"
+      : `Show changes against HEAD (${shortcut("git.nextChange")} / ${shortcut("git.previousChange")}: next / previous change)`;
     d.onclick = () => toggleDiff(t);
     crumbActions.append(d);
   }
@@ -366,7 +367,7 @@ export function renderCrumbs() {
     const main = el("button", "split-main");
     main.innerHTML = UI.external;
     main.append(el("span", undefined, ed.name));
-    main.title = `Open in ${ed.name} (Ctrl+E)`;
+    main.title = `Open in ${ed.name} (${shortcut("file.openInEditor")})`;
     main.onclick = () => openInEditor();
     const more = el("button", "split-more");
     more.innerHTML = UI.down;
@@ -391,7 +392,7 @@ export function renderCrumbs() {
   if (t.state) {
     const w = el("button", "icon-btn" + (wrapOn ? " on" : ""));
     w.innerHTML = UI.wrap;
-    w.title = "Toggle word wrap (Alt+Z)";
+    w.title = `Toggle word wrap (${shortcut("view.toggleWordWrap")})`;
     w.onclick = toggleWrap;
     crumbActions.append(w);
   }
@@ -412,9 +413,10 @@ function pageNav(t: Tab) {
     return x;
   };
   const label = el("span", "page-label", `Page ${p.n + 1} of ${count}`);
+  const [prevKey, nextKey] = [shortcut("view.previousPage"), shortcut("view.nextPage")];
   label.title = `Lines ${a.toLocaleString()} to ${b.toLocaleString()} of ${p.index.totalLines.toLocaleString()}. `
-    + "The file is too large to show at once (Alt+PageUp / Alt+PageDown: previous / next page)";
-  nav.append(btn(UI.up, "Previous page (Alt+PageUp)", p.n - 1), label, btn(UI.down, "Next page (Alt+PageDown)", p.n + 1));
+    + `The file is too large to show at once (${prevKey} / ${nextKey}: previous / next page)`;
+  nav.append(btn(UI.up, `Previous page (${prevKey})`, p.n - 1), label, btn(UI.down, `Next page (${nextKey})`, p.n + 1));
   return nav;
 }
 

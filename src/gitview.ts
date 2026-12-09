@@ -99,11 +99,14 @@ function historyOf(path: string): History {
   if (hist?.path === path && hist.head === app.gitHead) return hist;
   const h: History = { path, head: app.gitHead, commits: null };
   hist = h;
-  invoke<Commit[]>("git_log", { path }).then((commits) => {
-    if (hist !== h) return; // another file (or HEAD) meanwhile
-    h.commits = commits;
-    renderHistory();
-  });
+  invoke<Commit[]>("git_log", { path })
+    // git failed: show no commits rather than "Loading…" for good
+    .catch(() => [] as Commit[])
+    .then((commits) => {
+      if (hist !== h) return; // another file (or HEAD) meanwhile
+      h.commits = commits;
+      renderHistory();
+    });
   return h;
 }
 

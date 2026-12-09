@@ -2,6 +2,8 @@
 name = "glance"
 version = "0.1.0"
 edition = "2021"
+# `<[T]>::as_chunks` (lib.rs)
+rust-version = "1.88"
 
 [lib]
 name = "glance_lib"
@@ -32,5 +34,8 @@ tauri-plugin-window-state = "2"
 opt-level = 2
 
 [profile.release]
-lto = "thin"
+# one codegen unit and full LTO: a smaller, faster exe for a slower release build
+codegen-units = 1
+lto = true
 strip = true
+# panics stay unwinding: a panic in a background task (git, search) fails that task, not the app

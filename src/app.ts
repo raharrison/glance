@@ -82,7 +82,7 @@ getCurrentWebview().onDragDropEvent(async (ev) => {
 async function openStartFolder() {
   const injected = (window as unknown as { __GLANCE_ROOT__?: string | null }).__GLANCE_ROOT__;
   const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-  const init = injected !== undefined && nav?.type !== "reload" ? injected : await invoke<string | null>("initial_root");
+  const init = injected !== undefined && nav?.type !== "reload" ? injected : await invoke<string | null>("initial_root").catch(() => null);
   const last = recentRoots()[0];
   if (init && (await setRoot(init))) return;
   if (last && (await setRoot(last))) return;
@@ -95,7 +95,8 @@ async function openStartFolder() {
   mark("first render");
   // the window shows once the folder is in (tree, restored tabs, the active file read and highlighted),
   // or after a short wait for a slow one
-  const ready = openStartFolder().then(() => app.active?.loading);
+  // (a failure must not keep the window hidden)
+  const ready = openStartFolder().then(() => app.active?.loading).catch((e) => console.error(e));
   await Promise.race([ready, new Promise((r) => setTimeout(r, 300))]);
   showWindow();
   mark("window shown");
