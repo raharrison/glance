@@ -19,6 +19,8 @@ export type FileContent =
   | { kind: "media"; size: number; video: boolean }
   /** A font, shown with sample text (fontview.ts) */
   | { kind: "font"; size: number }
+  /** A zip archive: a list of what is in it (archiveview.ts) */
+  | { kind: "archive"; size: number }
   /** Too big to read at once: text is shown a page at a time (pager.ts), binary as hex */
   | { kind: "large"; size: number; binary: boolean };
 
@@ -71,6 +73,9 @@ export type Tab = {
   restore?: Loc;
   /** The file as it was in a commit (read-only, never live reloaded or saved in the session) */
   rev?: Commit;
+  /** A file inside a zip archive (read-only, not saved in the session). `path` is then the archive's
+   *  path followed by the path inside it; `name` is the entry's name as the archive has it. */
+  entry?: { archive: string; name: string };
   /** Working file: show the changes against HEAD inline */
   diff?: boolean;
   /** A large text file shown a page at a time (pager.ts): its pages and the one shown */
@@ -84,6 +89,12 @@ export type Tab = {
   /** Version + HEAD the blame was fetched for, so it is fetched once per version */
   blameKey?: string;
 };
+
+/** The tab shows a file on disk: not a version from git, nor a file inside an archive. */
+export const onDisk = (t: Tab) => !t.rev && !t.entry;
+
+/** The file on disk a tab belongs to: for a file inside an archive, the archive. */
+export const diskPath = (t: Tab) => t.entry?.archive ?? t.path;
 
 export const app = {
   /** Open folder: absolute, forward slashes, no trailing slash except for drive roots ("C:/") */

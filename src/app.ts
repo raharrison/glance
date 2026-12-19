@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { app } from "./state";
+import { app, diskPath } from "./state";
 import { onEditorSelection, view } from "./editor";
 import { activate, openFile, reloadTab } from "./tabs";
 import { updateStatus } from "./views";
@@ -64,7 +64,7 @@ listen<{ paths: string[]; structure: boolean; git: boolean; rescan: boolean }>("
   if (payload.structure) tree.refresh(payload.rescan ? undefined : payload.paths);
   if (payload.git) scheduleGit();
   const changed = new Set(payload.paths);
-  for (const t of app.tabs) if (!t.rev && (payload.rescan || changed.has(t.path))) reloadTab(t);
+  for (const t of app.tabs) if (!t.rev && (payload.rescan || changed.has(diskPath(t)))) reloadTab(t);
 });
 
 // ------------------------------------------------------------------ drag and drop

@@ -9,6 +9,7 @@ use ignore::{WalkBuilder, WalkState};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
+mod archive;
 mod assets;
 mod external;
 mod startup;
@@ -246,6 +247,8 @@ pub(crate) enum FileContent {
     Media { size: u64, video: bool },
     /// A font: the page reads its bytes (read_bytes) and shows sample text in it
     Font { size: u64 },
+    /// A zip archive: the page lists what is in it (archive.rs)
+    Archive { size: u64 },
     /// Too big to read at once: shown a page at a time (text) or as hex (`binary`), see pages.rs
     Large { size: u64, binary: bool },
 }
@@ -315,6 +318,10 @@ fn read_file_blocking(p: &Path, force: bool, max: u64) -> Result<FileContent, St
 
     if is_font(&ext) && !force && size <= MAX_IMAGE_BYTES {
         return Ok(FileContent::Font { size });
+    }
+
+    if archive::is_archive(&ext) && !force && archive::looks_like_zip(p) {
+        return Ok(FileContent::Archive { size });
     }
 
     // Never read a huge file whole, even when forced ("Open as text" on a binary file that has
@@ -441,6 +448,8 @@ window.__GLANCE_ROOT__ = {root};", store.boot_script());
             open_root,
             list_dir,
             read_file,
+            archive::archive_list,
+            archive::archive_read,
             search::fuzzy_find,
             paths_exist,
             search::search,
@@ -581,6 +590,7 @@ mod file_tests {
             FileContent::Pdf { .. } => "pdf".into(),
             FileContent::Media { video, .. } => if *video { "video" } else { "audio" }.into(),
             FileContent::Font { .. } => "font".into(),
+            FileContent::Archive { .. } => "archive".into(),
             FileContent::Large { binary, .. } => format!("large{}", if *binary { " binary" } else { "" }),
         }
     }
@@ -602,6 +612,10 @@ mod file_tests {
         }
         d.write("bin.dat", b"\x00\x01\x02");
         assert_eq!(read(&d, "bin.dat", false, MAX_TEXT_BYTES), "binary");
+        d.write("l.zip", b"PK\x05\x06");
+        d.write("m.zip", "not a zip");
+        assert_eq!(read(&d, "l.zip", false, MAX_TEXT_BYTES), "archive");
+        assert_eq!(read(&d, "m.zip", false, MAX_TEXT_BYTES), "text UTF-8");
         // forced: SVG source, binary as text, PDFs and media too
         assert_eq!(read(&d, "c.svg", true, MAX_TEXT_BYTES), "text UTF-8");
         assert_eq!(read(&d, "bin.dat", true, MAX_TEXT_BYTES), "text UTF-8");

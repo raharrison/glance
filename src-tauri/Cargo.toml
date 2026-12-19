@@ -28,6 +28,8 @@ memchr = "2"
 notify = "9.0.0"
 tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-window-state = "2"
+# reading only what zips in the wild use: deflate, and the deflate64 File Explorer packs big files with
+zip = { version = "9.7", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
 
 # Optimise dependencies even in dev so search/fuzzy stay fast
 [profile.dev.package."*"]

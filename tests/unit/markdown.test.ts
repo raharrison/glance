@@ -55,7 +55,7 @@ describe("remote content", () => {
     const imgs = [...a.querySelectorAll("img")];
     expect(imgs.map((i) => i.getAttribute("src"))).toEqual([null, null, null]);
     expect(imgs[2].hasAttribute("srcset")).toBe(false);
-    expect(imgs[0].classList.contains("remote-blocked")).toBe(true);
+    expect(imgs[0].classList.contains("image-blocked")).toBe(true);
     expect(imgs[0].alt).toBe("badge");
     expect(imgs[0].title).toContain("https://img.shields.io/x.svg");
     expect(imgs[1].alt).toBe("remote image");
@@ -68,7 +68,7 @@ describe("remote content", () => {
     setSetting("markdown.remoteContent", true);
     const a = render("![badge](https://img.shields.io/x.svg)");
     expect(a.querySelector("img")!.getAttribute("src")).toBe("https://img.shields.io/x.svg");
-    expect(a.querySelector(".remote-blocked")).toBeNull();
+    expect(a.querySelector(".image-blocked")).toBeNull();
   });
 
   test("links and data URIs are not remote content", () => {
@@ -126,6 +126,18 @@ describe("rendering", () => {
     const m = [...a.querySelectorAll<HTMLElement>("[data-math]")].map((e) => e.dataset.math);
     expect(m).toEqual(["inline", "block", "block"]);
     expect(a.textContent).toContain("Cost $5 and $10.");
+  });
+
+  test("a file in an archive: no local images, remote ones as set", () => {
+    const host = document.createElement("div");
+    const doc = Text.of(["![logo](/logo.png) ![](img/a.png) ![r](https://x/a.png)", "", '<video src="v.mp4"></video>']);
+    setSetting("markdown.remoteContent", true);
+    renderMarkdown(host, doc, "C:/proj/a.zip/readme.md", "C:/proj", true);
+    const imgs = [...host.querySelectorAll("img")];
+    expect(imgs.map((i) => i.getAttribute("src"))).toEqual([null, null, "https://x/a.png"]);
+    expect(imgs.map((i) => i.alt)).toEqual(["logo", "image in archive", "r"]);
+    expect(imgs.map((i) => i.classList.contains("image-blocked"))).toEqual([true, true, false]);
+    expect(host.querySelector("video")!.hasAttribute("src")).toBe(false);
   });
 
   test("the same document renders from cache identically, per setting", () => {

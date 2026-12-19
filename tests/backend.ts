@@ -9,6 +9,8 @@ export type Call = { cmd: string; args: Record<string, unknown> };
 export const files = new Map<string, string | Uint8Array>();
 /** Empty folders */
 export const dirs = new Set<string>();
+/** Zip archives: absolute path -> name in the archive -> contents (put a file at the path too) */
+export const archives = new Map<string, Record<string, string | Uint8Array>>();
 /** Every command invoked, oldest first (plugin and event commands left out) */
 export const calls: Call[] = [];
 /** Saved sessions per folder (session_save / session_load) */
@@ -31,6 +33,7 @@ export function addFiles(list: Record<string, string | Uint8Array>) {
 export function resetBackend() {
   files.clear();
   dirs.clear();
+  archives.clear();
   calls.length = 0;
   sessions.clear();
   failing.clear();
@@ -58,6 +61,7 @@ function readFile(path: string, force: boolean, whole: boolean) {
   if (/^(mp3|wav|ogg|oga|opus|flac|m4a|aac|weba)$/.test(e) && !force) return { kind: "media", size: n, video: false };
   if (/^(mp4|m4v|webm|ogv|mov)$/.test(e) && !force) return { kind: "media", size: n, video: true };
   if (/^(ttf|otf|woff2?)$/.test(e) && !force) return { kind: "font", size: n };
+  if (archives.has(path) && !force) return { kind: "archive", size: n };
   if (n > (whole ? limits.whole : limits.paged)) return { kind: "large", size: n, binary: typeof c !== "string" && c.slice(0, 8192).includes(0) && !force };
   if (typeof c !== "string" && c.slice(0, 8192).includes(0) && !force) return { kind: "binary", size: n };
   const content = typeof c === "string" ? c.replace(/^\uFEFF/, "") : new TextDecoder().decode(c);
@@ -168,6 +172,20 @@ export function handle(cmd: string, args: Record<string, unknown> = {}): unknown
     }
     case "list_dir": return listDir(String(args.path));
     case "read_file": return readFile(String(args.path), !!args.force, !!args.whole);
+    case "archive_list": {
+      const a = archives.get(String(args.path));
+      if (!a) throw "invalid Zip archive";
+      const entries = Object.entries(a).map(([name, c]) => ({ name, size: size(c), packed: 1, time: "2026-01-31 12:30", encrypted: false }));
+      return { entries, total: entries.length };
+    }
+    case "archive_read": {
+      const a = archives.get(String(args.path)) ?? {};
+      const path = (n: string) => n.replace(/\\/g, "/");
+      const c = a[String(args.name)] ?? Object.entries(a).find(([n]) => path(n) === path(String(args.name)))?.[1];
+      if (c === undefined) throw "This file is no longer in the archive";
+      if (typeof c !== "string" && !args.force) return { kind: "binary", size: size(c) };
+      return { kind: "text", content: typeof c === "string" ? c : new TextDecoder().decode(c), size: size(c), lossy: false, encoding: "UTF-8" };
+    }
     case "page_index": return pageIndex(String(args.path), args.from as [number, number] | undefined);
     case "read_page": {
       const b = bytes(files.get(String(args.path)) ?? "");

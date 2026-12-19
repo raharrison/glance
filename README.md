@@ -116,6 +116,7 @@ Started on its own, Glance reopens the last folder as you left it. Then:
 |---|---|
 | Code and text | CodeMirror with highlighting for every language it knows, plus batch files, makefiles, .env and other config files, folding, bracket matching, indent guides, sticky scroll (the enclosing functions and sections stay pinned at the top), minimap, optional whitespace and word wrap. UTF-8 and UTF-16 (with a byte order mark); lossy decoding is shown in the status bar |
 | Markdown | Rendered preview with local images (remote images only with `markdown.remoteContent`), relative links, highlighted code blocks, Mermaid diagrams and KaTeX maths (both loaded only when a document uses them). Preview and source keep the same place when you switch (Ctrl+Shift+V); the outline follows the preview |
+| Zip archives (also .jar, .apk, .vsix, .nupkg, .whl, .epub, .docx, .xlsx, .pptx and other formats that are zips) | What is inside as a tree, with sizes and dates (arrow keys, Enter). Click a text file to open it read-only, highlighted and rendered like any other; only that file is unpacked, in memory. Images and other binary files inside are listed but not shown |
 | JSON, JSONC, YAML | Source, or a collapsible tree (arrow keys; Enter or double-click shows a node in the source; the bar copies a node's path) |
 | CSV, TSV | A table: click a header to sort, double-click a row to see it in the source; only the rows in view are drawn |
 | Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, SVG) | Mouse wheel zooms around the pointer, drag pans, double-click switches between fit and 1:1; keys 0 / 1 / + / -. SVG files can show their source |
@@ -269,7 +270,7 @@ Backend (`src-tauri/src`):
 - `lib.rs`: commands, folder listing, file index, file reading (which viewer a file gets), app setup.
 - `assets.rs`: the `asset:` protocol (images, PDFs, media from disk, with byte ranges), for the open folder only.
 - `search.rs`: fuzzy file find (nucleo) and content search (grep crates, file filters, context lines).
-- `defs.rs`: go to definition by text. `pages.rs`: page index and byte ranges of large files, hex reads.
+- `archive.rs`: zip archives, listing and reading one file. `defs.rs`: go to definition by text. `pages.rs`: page index and byte ranges of large files, hex reads.
 - `git.rs`: status, diff hunks, file versions, log and blame. `watch.rs`: file watcher (live reload).
 - `store.rs`: settings, state and session files; live settings.json; saving before the window closes.
 - `external.rs`: finding editors, opening them, the terminal and File Explorer. `startup.rs`: startup timings.
@@ -286,7 +287,7 @@ Frontend (`src`):
 - Sidebar: `sidebar.ts`, `tree.ts` (virtualised file tree), `search.ts`, `outline.ts` + `outlineview.ts`,
   `gitview.ts`, `bookmarks.ts`.
 - Viewers: `markdown.ts` (loaded with the first preview), `mdlinks.ts` (markdown links and positions),
-  `rich.ts` (rendered view kinds), `datatree.ts` (JSON / YAML), `table.ts` (CSV), `imageview.ts`,
+  `archiveview.ts` (zip archives), `rich.ts` (rendered view kinds), `datatree.ts` (JSON / YAML), `table.ts` (CSV), `imageview.ts`,
   `mediaview.ts`, `fontview.ts`, `hexview.ts`, `pager.ts` (large files), `follow.ts`.
 - Languages: `languages.ts` (which highlighter a file gets), `batch.ts` (the one for batch files).
 - Logs: `logview.ts` (levels and colours in the editor), `ansi.ts` (terminal colour codes).

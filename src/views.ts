@@ -3,7 +3,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorView } from "@codemirror/view";
-import { app, inRoot, relPath, type Tab } from "./state";
+import { app, inRoot, onDisk, relPath, type Tab } from "./state";
 import { dispatchTab, isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
 import { isExternal, previewTopLine, resolvePath, scrollPreviewToLine, scrollToAnchor } from "./mdlinks";
 import { MODE_SETTING, PREVIEW_LABEL, renderRich } from "./rich";
@@ -11,9 +11,10 @@ import { renderImage } from "./imageview";
 import { renderMedia } from "./mediaview";
 import { renderFont } from "./fontview";
 import { isLogFile, setFollow } from "./follow";
+import { renderArchive } from "./archiveview";
 import { hasLogView, updateLogView } from "./logview";
 import { renderHex } from "./hexview";
-import { activate, forceLoad, openFile, showPage } from "./tabs";
+import { activate, forceLoad, openEntry, openFile, showPage } from "./tabs";
 import { lineOffsetOf, pageCount, pageLines } from "./pager";
 import { revealInTree } from "./sidebar";
 import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./editors";
@@ -179,6 +180,13 @@ richEl.addEventListener("click", (e) => {
     return;
   }
   const [p, anchor] = href.split("#");
+  if (t.entry) {
+    // a link to another file in the same archive ("/" is the top of it)
+    const { archive } = t.entry;
+    const target = resolvePath(t.path, p, archive);
+    if (target.startsWith(archive + "/")) openEntry(archive, target.slice(archive.length + 1), { anchor, pin: !t.preview });
+    return;
+  }
   openFile(resolvePath(t.path, p, app.root), { anchor, pin: !t.preview });
 });
 richEl.addEventListener("auxclick", (e) => { linkTarget(e); });
@@ -235,13 +243,22 @@ function renderAlt(t: Tab) {
   } else if (c.kind === "font") {
     altEl.classList.add("fill");
     renderFont(altEl, t.path, t.name, c.size, signal);
-  } else if (c.kind === "binary" || (c.kind === "large" && c.binary && !t.rev)) {
+  } else if (c.kind === "archive") {
+    altEl.classList.add("fill");
+    renderArchive(altEl, t, c.size, signal);
+  } else if (c.kind === "binary" && t.entry) {
+    altEl.append(
+      el("div", "alt-title", "Not a text file"),
+      el("div", "alt-info", `${fmtSize(c.size)}: only text files can be shown from inside an archive`),
+      reload("Open as text"),
+    );
+  } else if (c.kind === "binary" || (c.kind === "large" && c.binary && onDisk(t))) {
     altEl.classList.add("fill");
     // a version from git is not on disk to read bytes from
     if (t.rev) altEl.append(el("div", "alt-title", "Binary file"), el("div", "alt-info", fmtSize(c.size)));
     else renderHex(altEl, t.path, c.size, signal, c.kind === "binary" ? [reload("Open as text", "text-btn")] : []);
   } else if (c.kind === "large") {
-    altEl.append(el("div", "alt-title", "Large file"), el("div", "alt-info", `${fmtSize(c.size)}: too large to show from git`));
+    altEl.append(el("div", "alt-title", "Large file"), el("div", "alt-info", `${fmtSize(c.size)}: too large to show from ${t.entry ? "inside an archive" : "git"}`));
   }
 }
 
@@ -347,7 +364,9 @@ export function renderCrumbs() {
     if (i === segs.length - 1) c.append(iconImg(fileIcon(s)));
     c.append(el("span", undefined, s));
     const target = acc;
-    c.onclick = () => revealInTree(target);
+    // inside an archive: the list of what is in it
+    const archive = t.entry?.archive;
+    c.onclick = () => (archive && target.length >= archive.length ? openFile(archive) : revealInTree(target));
     crumbPath.append(c);
   });
 
@@ -388,7 +407,7 @@ export function renderCrumbs() {
     crumbActions.append(d);
   }
   const ed = preferredEditor();
-  if (ed) {
+  if (ed && !t.entry) {
     const split = el("div", "split-btn");
     const main = el("button", "split-main");
     main.innerHTML = UI.external;
@@ -409,7 +428,7 @@ export function renderCrumbs() {
     split.append(main, more);
     crumbActions.append(split);
   }
-  if (t.state && !t.rev && (t.follow || isLogFile(t.name))) {
+  if (t.state && onDisk(t) && (t.follow || isLogFile(t.name))) {
     const f = el("button", "text-btn" + (t.follow ? " on" : ""), t.follow ? "Following" : "Follow");
     f.title = "Follow the end of the file as it grows (tail -f)";
     f.onclick = () => setFollow(t, !t.follow);

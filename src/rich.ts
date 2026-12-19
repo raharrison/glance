@@ -46,7 +46,7 @@ export async function renderRich(container: HTMLElement, t: Tab, doc: Text, root
   switch (t.rich!.kind) {
     case "markdown": {
       const { renderMarkdown } = await import("./markdown");
-      if (!ctx.signal.aborted) renderMarkdown(container, doc, t.path, root);
+      if (!ctx.signal.aborted) renderMarkdown(container, doc, t.path, root, !!t.entry);
       return;
     }
     case "tree": {

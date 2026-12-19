@@ -2,7 +2,7 @@
 // visited in order with F2 / Shift+F2. Kept per folder in the session (session.ts).
 // Lines are whole-file lines (a page of a large file starts part way in). A file that changes on disk
 // keeps its bookmarks on the same line numbers.
-import { app, relPath, type Tab } from "./state";
+import { app, onDisk, relPath, type Tab } from "./state";
 import { cursorPos, dispatchTab, isShown, liveState } from "./editor";
 import { setBookmarkLines, onBookmarkGutterClick } from "./bookmarkgutter";
 import { openFile } from "./tabs";
@@ -33,7 +33,7 @@ export function setBookmarks(list: Bookmark[]) {
 /** Bookmarked lines of `t`'s document (document lines, not whole-file lines) */
 function docLines(t: Tab): number[] {
   const st = liveState(t);
-  if (!st || t.rev) return [];
+  if (!st || !onDisk(t)) return [];
   const off = lineOffsetOf(t);
   return marks.filter((m) => m.path === t.path).map((m) => m.line - off).filter((n) => n >= 1 && n <= st.doc.lines);
 }
@@ -41,7 +41,7 @@ function docLines(t: Tab): number[] {
 /** Bring the gutter of a tab up to date, and the remembered text of its bookmarks (after a (re)load). */
 export function syncTab(t: Tab) {
   const st = liveState(t);
-  if (!st || t.rev) return;
+  if (!st || !onDisk(t)) return;
   const lines = docLines(t);
   const off = lineOffsetOf(t);
   let textChanged = false;
@@ -65,7 +65,7 @@ function changed(path: string) {
 export function toggleBookmark(line = cursorPos().line) {
   const t = app.active;
   const st = t && liveState(t);
-  if (!t || !st || t.rev) return;
+  if (!t || !st || !onDisk(t)) return;
   const i = marks.findIndex((m) => m.path === t.path && m.line === line);
   if (i >= 0) {
     marks.splice(i, 1);
@@ -94,7 +94,7 @@ export function gotoBookmark(dir: 1 | -1) {
   if (!marks.length) return;
   const t = app.active;
   // where we are: the cursor line of the shown file, else before the file's first line
-  const here: Bookmark | null = t && !t.rev ? { path: t.path, line: isShown(t) ? cursorPos().line : 0, text: "" } : null;
+  const here: Bookmark | null = t && onDisk(t) ? { path: t.path, line: isShown(t) ? cursorPos().line : 0, text: "" } : null;
   let next: Bookmark | undefined;
   if (here) {
     next = dir > 0 ? marks.find((m) => order(m, here) > 0) : [...marks].reverse().find((m) => order(m, here) < 0);
@@ -138,7 +138,7 @@ let syncRaf = 0;
 
 const isCurrent = (m: Bookmark) => {
   const t = app.active;
-  return !!t && isShown(t) && !t.rev && t.path === m.path && cursorPos().line === m.line;
+  return !!t && isShown(t) && onDisk(t) && t.path === m.path && cursorPos().line === m.line;
 };
 
 /** Mark the bookmark on the cursor line, once per frame. */
@@ -160,7 +160,7 @@ export function renderBookmarks() {
   for (const m of marks) {
     if (m.path !== file) {
       file = m.path;
-      const head = el("div", "b-file" + (t?.path === m.path && !t.rev ? " current" : ""));
+      const head = el("div", "b-file" + (t?.path === m.path && onDisk(t) ? " current" : ""));
       head.title = relPath(m.path);
       head.append(iconImg(fileIcon(basename(m.path))), el("span", "name", basename(m.path)), el("span", "g-dir", dirname(relPath(m.path))));
       const path = m.path;

@@ -2,7 +2,7 @@
 // the inline diff against HEAD, inline blame and going to the next / previous change.
 import { invoke } from "@tauri-apps/api/core";
 import type { Extension } from "@codemirror/state";
-import { app, type Tab } from "./state";
+import { app, onDisk, type Tab } from "./state";
 import { diffComp, dispatchTab, isShown, jumpTo, liveState, view } from "./editor";
 import { setGitHunks, type Hunk } from "./gitgutter";
 import { onBlameClick, redrawBlame, setBlame } from "./gitblame";
@@ -84,7 +84,7 @@ export function ensureTabGit(t: Tab | null) {
 export async function updateTabGit(t: Tab) {
   staleHunks.delete(t);
   // a page of a large file: git's line numbers are the whole file's
-  if (!t.state || t.rev || t.page) return;
+  if (!t.state || !onDisk(t) || t.page) return;
   const version = t.version;
   let hunks: Hunk[] = [];
   if (hasChanges(t.path)) {
@@ -141,7 +141,7 @@ async function refreshDiff(t: Tab) {
 
 /** Show or hide the changes of a working file against HEAD. */
 export async function setDiff(t: Tab, on: boolean) {
-  if (t.rev || !t.state || !!t.diff === on) return;
+  if (!onDisk(t) || !t.state || !!t.diff === on) return;
   if (on && t.page) return toast("Large files shown a page at a time can't be compared");
   const seq = nextSeq(t);
   let base: string | null = null;
@@ -188,7 +188,7 @@ const blameKey = (t: Tab) => `${t.version}:${t.rev ? "" : app.gitHead}`;
 
 /** Fetch the blame of a tab's document, once per version (and HEAD). */
 export async function ensureBlame(t: Tab | null) {
-  if (!t?.state || t.page || !setting("git.blame") || t.state.doc.length > BIG_DOC) return;
+  if (!t?.state || t.entry || t.page || !setting("git.blame") || t.state.doc.length > BIG_DOC) return;
   const code = app.gitFiles.get(t.path);
   // a file git has no history of yet: nothing to blame
   if (!t.rev && (!inRepo() || code === "U" || code === "A")) return;

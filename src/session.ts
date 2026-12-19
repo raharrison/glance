@@ -1,7 +1,7 @@
 // Per-project memory: back/forward history, recently closed tabs, recently opened files,
 // recent folders, and the session (open tabs, expanded folders) restored when a folder is reopened.
 import { invoke } from "@tauri-apps/api/core";
-import { app, type Loc } from "./state";
+import { app, onDisk, type Loc } from "./state";
 import { activate, applyLoc, captureLoc, fileTab, lazyTab, needsLoad, openFile, preloadLanguage } from "./tabs";
 import { tree } from "./sidebar";
 import { getState, pathKey, setState } from "./store";
@@ -34,8 +34,8 @@ function push(stack: Loc[], loc: Loc, max: number) {
 
 /** Remember the place we are about to leave (or `loc`, captured earlier). */
 export function recordNav(loc?: Loc) {
-  // a version from git is not a place to go back to (its tab may be gone by then)
-  if (!loc && (!app.active || app.active.rev)) return;
+  // only a file on disk is a place to go back to (the tab of another may be gone by then)
+  if (!loc && (!app.active || !onDisk(app.active))) return;
   push(back, loc ?? captureLoc(app.active!), NAV_MAX);
   fwd = [];
 }
@@ -49,7 +49,7 @@ export const navigate = (dir: -1 | 1) => navQueue(() => step(dir));
 async function step(dir: -1 | 1) {
   const from = dir < 0 ? back : fwd;
   const to = dir < 0 ? fwd : back;
-  const cur = app.active && !app.active.rev ? captureLoc(app.active) : null;
+  const cur = app.active && onDisk(app.active) ? captureLoc(app.active) : null;
   let loc = from.pop();
   // the place we are at already is not a step
   while (loc && cur && sameSpot(loc, cur)) loc = from.pop();
@@ -190,8 +190,8 @@ export async function saveSession() {
   clearTimeout(saveTimer);
   const r = sessionRoot;
   if (!r || r !== app.root) return;
-  // versions from git are not kept
-  const tabs = app.tabs.filter((t) => !t.rev);
+  // versions from git and files inside archives are not kept
+  const tabs = app.tabs.filter(onDisk);
   const value: Saved = {
     root: r,
     tabs: tabs.map((t) => ({ ...captureLoc(t), ...(t.preview ? { preview: true } : {}), ...(t.pinned ? { pinned: true } : {}) })),

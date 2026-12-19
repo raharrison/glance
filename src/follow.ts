@@ -3,7 +3,7 @@
 // (ignored folders such as logs/, files outside the folder).
 import { invoke } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
-import { app, type Tab } from "./state";
+import { app, onDisk, type Tab } from "./state";
 import { isShown, view } from "./editor";
 import { reloadTab, showPage } from "./tabs";
 import { pageCount } from "./pager";
@@ -19,7 +19,7 @@ let polling = false;
 export const isLogFile = (name: string) => /\.(log|out|err)$|\.log[.-]\d[\d.-]*$/i.test(name);
 
 export async function setFollow(t: Tab, on: boolean) {
-  if (t.rev || !t.state || !!t.follow === on) return;
+  if (!onDisk(t) || !t.state || !!t.follow === on) return;
   t.follow = on;
   t.stamp = undefined;
   if (on) {

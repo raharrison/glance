@@ -1,6 +1,6 @@
 // Ctrl+P palette: fuzzy file finder (`name:42` jumps to a line), `@` symbol mode and `>` command mode.
 import { invoke } from "@tauri-apps/api/core";
-import { app, joinRoot, relPath, type Loc, type Tab } from "./state";
+import { app, joinRoot, onDisk, relPath, type Loc, type Tab } from "./state";
 import { isShown, jumpTo, view } from "./editor";
 import { currentSymbols, gotoSymbol } from "./outlineview";
 import { fuzzyMatch, KIND_LABEL, type Sym } from "./outline";
@@ -333,7 +333,8 @@ function choosePalette(i: number) {
     palOrigin = null;
     closePalette();
     if (s) {
-      if (origin) recordNav(origin);
+      // (as recordNav does for the active tab: only a file on disk is a place to go back to)
+      if (origin && app.active && onDisk(app.active)) recordNav(origin);
       gotoSymbol(s, !origin);
     }
     return;

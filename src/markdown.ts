@@ -137,8 +137,9 @@ function parseWithLines(text: string): string {
  *  content allowed (`true`) and not (`false`) */
 const htmlCache = { true: new WeakMap<Text, string>(), false: new WeakMap<Text, string>() };
 
-/** Render markdown document `doc` of file `filePath` into `container`. */
-export function renderMarkdown(container: HTMLElement, doc: Text, filePath: string, root: string | null) {
+/** Render markdown document `doc` of file `filePath` into `container`. For a file `inArchive` the images and
+ *  media next to it are left out: they are not on disk, and their paths could name an unrelated file that is. */
+export function renderMarkdown(container: HTMLElement, doc: Text, filePath: string, root: string | null, inArchive = false) {
   allowRemote = setting("markdown.remoteContent");
   const cache = htmlCache[`${allowRemote}`];
   let html = cache.get(doc);
@@ -166,10 +167,20 @@ export function renderMarkdown(container: HTMLElement, doc: Text, filePath: stri
   article.querySelectorAll<HTMLImageElement | HTMLMediaElement | HTMLSourceElement>("img, video, audio, source").forEach((m) => {
     const src = m.getAttribute("src");
     if (!src || isExternal(src)) return;
+    if (inArchive) {
+      m.removeAttribute("src");
+      m.removeAttribute("srcset");
+      if (m instanceof HTMLImageElement) {
+        m.classList.add("image-blocked");
+        m.title = `Images inside an archive are not shown: ${src}`;
+        if (!m.alt) m.alt = "image in archive";
+      }
+      return;
+    }
     m.src = convertFileSrc(resolvePath(filePath, src.split(/[?#]/)[0], root));
   });
   article.querySelectorAll<HTMLImageElement>("img[data-remote-src]").forEach((img) => {
-    img.classList.add("remote-blocked");
+    img.classList.add("image-blocked");
     img.title = `Remote image not loaded: ${img.dataset.remoteSrc}\nTurn on "Load remote images in markdown" in Settings to show it.`;
     if (!img.alt) img.alt = "remote image";
   });

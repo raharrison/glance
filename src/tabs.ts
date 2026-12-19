@@ -4,7 +4,7 @@ import { EditorState, type Extension, type StateEffect } from "@codemirror/state
 import { EditorView } from "@codemirror/view";
 import { languageOfFile } from "./languages";
 import { getSearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/search";
-import { app, gitCode, relPath, type FileContent, type Loc, type Tab } from "./state";
+import { app, diskPath, gitCode, onDisk, relPath, type FileContent, type Loc, type Tab } from "./state";
 import { clearEditor, extensions, jumpTo, liveState, view } from "./editor";
 import { reopenFindPanel, resultQueryOf, setResultQuery } from "./find";
 import { MODE_SETTING, richKind } from "./rich";
@@ -22,6 +22,7 @@ import { renderBookmarks, syncTab } from "./bookmarks";
 import { onSetting, setting } from "./settings";
 import { logView, looksLikeLog } from "./logview";
 import { isLogFile } from "./follow";
+import { entryPath } from "./archiveview";
 import { $, basename, dirname, el } from "./util";
 
 export type OpenOpts = {
@@ -48,14 +49,16 @@ async function loadTab(tab: Tab): Promise<boolean> {
   try {
     content = rev
       ? await gitShow(tab.path, rev.sha, rev.path)
+      : tab.entry
+      ? await invoke<FileContent>("archive_read", { path: tab.entry.archive, name: tab.entry.name, force: !!tab.force })
       // files with a rendered view are read whole up to a larger size: the view needs all of the text
       : await invoke<FileContent>("read_file", { path: tab.path, force: !!tab.force, whole: !!richKind(tab.name) });
   } catch (e) {
     error = String(e);
   }
-  // too big to read at once: a page of it (not for versions from git: they are not on disk)
+  // too big to read at once: a page of it (only of a file on disk)
   let paging: Paging | undefined;
-  if (content?.kind === "large" && !content.binary && !rev) {
+  if (content?.kind === "large" && !content.binary && onDisk(tab)) {
     try {
       // a followed file grows at the end: only its end is read again (not when it got shorter)
       const index = await readIndex(tab.path, tab.follow ? tab.page?.index : undefined);
@@ -169,7 +172,9 @@ export async function showPage(t: Tab, n: number) {
 /** Load a tab again, e.g. after "Open anyway". */
 export async function forceLoad(t: Tab) {
   t.force = true;
-  if (await loadTab(t) && app.active === t) activate(t);
+  if (!(await loadTab(t))) return;
+  restorePlace(t);
+  if (app.active === t) activate(t);
 }
 
 /** Files that grow to this size are read again whole rather than added to (and are then paged) */
@@ -208,7 +213,7 @@ function utf8(b: Uint8Array): string | null {
 async function tryAppend(t: Tab, atEnd: boolean): Promise<boolean | null> {
   const c = t.content;
   const st0 = liveState(t);
-  if (!st0 || t.page || t.rev || t.rich || t.diff || c?.kind !== "text" || c.encoding !== "UTF-8" || c.lossy) return null;
+  if (!st0 || t.page || !onDisk(t) || t.rich || t.diff || c?.kind !== "text" || c.encoding !== "UTF-8" || c.lossy) return null;
   const old = c.size;
   let size: number;
   try {
@@ -260,6 +265,14 @@ async function tryAppend(t: Tab, atEnd: boolean): Promise<boolean | null> {
   return true;
 }
 
+/** Put a tab that could not be read for a while (see reloadTab) back where it was, once it has text again. */
+function restorePlace(t: Tab) {
+  if (!t.state || !t.restore) return;
+  const loc = t.restore;
+  t.restore = undefined;
+  applyLoc(t, loc);
+}
+
 /** Re-read a file that changed on disk, keeping cursor, scroll position and the find widget. */
 export async function reloadTab(t: Tab) {
   if (needsLoad(t)) return; // restored tab that was never shown: it reads the new version when it is
@@ -288,7 +301,10 @@ export async function reloadTab(t: Tab) {
     return;
   }
 
+  const place = t.restore || liveState(t) ? captureLoc(t) : undefined;
   if (!(await loadTab(t)) || !app.tabs.includes(t)) return;
+  // a file caught half written (an archive being built, say) can't be read: the place is kept for when it can
+  if (t.error) t.restore = place;
   if (t.state) {
     const len = t.state.doc.length;
     const effects: StateEffect<unknown>[] = [];
@@ -301,6 +317,8 @@ export async function reloadTab(t: Tab) {
     t.state = t.state.update({ selection: { anchor: t.follow ? len : Math.min(head, len) }, effects }).state;
     const doc = t.state.doc;
     t.topPos = atEnd ? doc.line(Math.max(1, doc.lines - 60)).from : Math.min(top, len);
+    if (atEnd) t.restore = undefined;
+    restorePlace(t);
   }
   if (app.active === t) {
     renderMain(true);
@@ -397,8 +415,8 @@ const pinnedCount = () => app.tabs.filter((t) => t.pinned).length;
 let openSeq = 0;
 
 /** A new tab, put after the active one (or in place of the preview tab). */
-function newTab(path: string, pin: boolean | undefined, rev?: Commit): Tab {
-  const tab: Tab = { path, name: basename(path), preview: !pin && setting("tabs.preview"), loadSeq: 0, version: 0, rev };
+function newTab(path: string, pin: boolean | undefined, from: Pick<Tab, "rev" | "entry"> = {}): Tab {
+  const tab: Tab = { path, name: basename(path), preview: !pin && setting("tabs.preview"), loadSeq: 0, version: 0, ...from };
   const pi = app.tabs.findIndex((t) => t.preview);
   if (pi >= 0 && tab.preview) {
     app.tabs[pi] = tab; // the new preview tab replaces the old one
@@ -411,21 +429,38 @@ function newTab(path: string, pin: boolean | undefined, rev?: Commit): Tab {
   return tab;
 }
 
-/** The tab of the working file `path` (not of one of its versions). */
-export const fileTab = (path: string) => app.tabs.find((t) => t.path === path && !t.rev);
+/** The tab of the file `path` on disk (not of one of its versions). */
+export const fileTab = (path: string) => app.tabs.find((t) => t.path === path && onDisk(t));
 
 /** Open the file as it was in commit `rev`, with what the commit changed in it. */
 export async function openRevision(path: string, rev: Commit, opts: { pin?: boolean } = {}) {
+  const tab = app.tabs.find((t) => t.path === path && t.rev?.sha === rev.sha);
+  await showTab(tab ?? newTab(path, opts.pin, { rev }), opts.pin);
+}
+
+/** Open the file `name` (as the archive names it) inside the zip archive at `archive`. */
+export async function openEntry(archive: string, name: string, opts: { pin?: boolean; anchor?: string } = {}) {
+  // the list stays open next to what is opened from it, rather than being replaced as a preview tab
+  const list = fileTab(archive);
+  if (list) list.preview = false;
+  // (by path: a link has forward slashes where the archive may have backslashes)
+  const path = `${archive}/${entryPath(name)}`;
+  let tab = app.tabs.find((t) => t.entry?.archive === archive && t.path === path);
+  tab ??= newTab(path, opts.pin, { entry: { archive, name } });
+  if ((await showTab(tab, opts.pin)) && opts.anchor) showAnchor(tab, opts.anchor);
+}
+
+/** Show a tab that is not a file on disk once it has loaded; false if another was opened meanwhile. */
+async function showTab(tab: Tab, pin?: boolean): Promise<boolean> {
   const seq = ++openSeq;
-  let tab = app.tabs.find((t) => t.path === path && t.rev?.sha === rev.sha);
-  if (!tab) tab = newTab(path, opts.pin, rev);
-  else if (opts.pin) tab.preview = false;
+  if (pin) tab.preview = false;
   if (tab.loading) {
     renderTabs();
     await tab.loading;
-    if (seq !== openSeq || !app.tabs.includes(tab)) return;
+    if (seq !== openSeq || !app.tabs.includes(tab)) return false;
   }
   activate(tab);
+  return true;
 }
 
 export async function openFile(path: string, opts: OpenOpts = {}) {
@@ -500,7 +535,7 @@ export function activate(tab: Tab | null, restore = true, history = true) {
   app.active = tab;
   if (tab) shownAt.set(tab, ++shownClock);
   if (tab) {
-    if (!tab.rev) touchRecent(tab.path);
+    if (onDisk(tab)) touchRecent(tab.path);
     if (needsLoad(tab)) {
       startLoad(tab);
       tab.loading!.then(() => { if (app.active === tab && app.tabs.includes(tab)) activate(tab, true, false); });
@@ -509,8 +544,8 @@ export function activate(tab: Tab | null, restore = true, history = true) {
   renderTabs();
   renderCrumbs();
   renderMain(restore);
-  tree.setActive(tab?.path ?? null);
-  if (tab) tree.reveal(tab.path);
+  tree.setActive(tab ? diskPath(tab) : null);
+  if (tab) tree.reveal(diskPath(tab));
   updateStatus();
   renderOutline();
   renderGitView();
@@ -525,8 +560,8 @@ export function activate(tab: Tab | null, restore = true, history = true) {
 export function closeTabs(list: Tab[]) {
   const closing = new Set(list);
   if (!closing.size) return;
-  // versions from git are not reopened
-  noteClosed(app.tabs.filter((t) => closing.has(t) && !t.rev).map(captureLoc));
+  // versions from git and files inside archives are not reopened
+  noteClosed(app.tabs.filter((t) => closing.has(t) && onDisk(t)).map(captureLoc));
   const a = app.active;
   let next = a;
   if (a && closing.has(a)) {
@@ -700,9 +735,10 @@ export function renderTabs() {
     const d = el("div", "tab" + (t === app.active ? " active" : "") + (t.preview ? " preview" : "") + (t.pinned ? " pinned" : ""));
     d.title = relPath(t.path) + (t.rev ? `\n\n${commitTitle(t.rev)}` : "") + (t.preview ? "\n\nPreview tab: double-click to keep open" : "")
       + (t.pinned ? "\n\nPinned" : "");
-    const g = t.rev ? undefined : gitCode(app.gitFiles, t.path);
+    const g = !onDisk(t) ? undefined : gitCode(app.gitFiles, t.path);
     d.append(iconImg(fileIcon(t.name)), el("span", "tab-name" + (g ? " git-" + g : ""), t.name));
     if (t.rev) d.append(el("span", "tab-hint tab-rev", shortSha(t.rev.sha)));
+    else if (t.entry) d.append(el("span", "tab-hint", basename(t.entry.archive)));
     else if ((names.get(t.name) ?? 0) > 1) d.append(el("span", "tab-hint", basename(dirname(t.path))));
     // a pinned tab shows its pin instead of the close button: clicking it unpins
     const x = el("span", "tab-close");

@@ -2,7 +2,7 @@
 // under the cursor (defs.rs), no language server needed. One good hit jumps straight there,
 // several open a picker.
 import { invoke } from "@tauri-apps/api/core";
-import { app, joinRoot, relPath } from "./state";
+import { app, joinRoot, onDisk, relPath } from "./state";
 import { isShown, view } from "./editor";
 import { onDefinitionClick } from "./deflink";
 import { openFile } from "./tabs";
@@ -95,8 +95,8 @@ export async function goToDefinition(pos?: number) {
   const name = state.sliceDoc(w.from, w.to);
   const ln = state.doc.lineAt(w.from);
   const col = w.from - ln.from;
-  // a version from git is not the working file the hits come from
-  const here = t.rev ? null : relPath(t.path);
+  // a version from git (or a file in an archive) is not a working file the hits come from
+  const here = onDisk(t) ? relPath(t.path) : null;
 
   const my = ++seq;
   const slow = setTimeout(() => toast(`Looking for ${name}…`), 400);

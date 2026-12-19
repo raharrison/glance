@@ -1,5 +1,5 @@
 // Right-click menus of the tree, the tabs and the content area.
-import { app, relPath, type Tab } from "./state";
+import { app, diskPath, relPath, type Tab } from "./state";
 import { cursorPos, isShown, view } from "./editor";
 import { goToDefinition } from "./definition";
 import { activate, closeTab, closeTabs, keepOpen, openFile, setPinned, unpinned } from "./tabs";
@@ -74,9 +74,9 @@ export function tabMenu(t: Tab, x: number, y: number) {
     { label: "Copy Path", action: () => copyText(nativePath(t.path), "path") },
     { label: "Copy Relative Path", action: () => copyText(relPath(t.path), "relative path") },
     "sep",
-    { label: "Reveal in Explorer View", shortcut: t === app.active ? shortcut("file.revealInTree") : undefined, action: () => revealInTree(t.path) },
-    { label: "Reveal in File Explorer", action: () => revealInExplorer(t.path) },
-    { label: `Open in ${editorName()}`, action: () => { activate(t); openInEditor(t.path); } },
+    { label: "Reveal in Explorer View", shortcut: t === app.active ? shortcut("file.revealInTree") : undefined, action: () => revealInTree(diskPath(t)) },
+    { label: "Reveal in File Explorer", action: () => revealInExplorer(diskPath(t)) },
+    { label: `Open in ${editorName()}`, disabled: !!t.entry, action: () => { activate(t); openInEditor(t.path); } },
     "sep",
     previewToggle(),
   );
@@ -110,13 +110,13 @@ export function contentMenu(x: number, y: number) {
   if (inRepo()) {
     items.push("sep");
     if (t.rev) items.push(cmd("git.openWorkingFile"));
-    else if (t.state) items.push({ ...cmd("git.toggleDiff", "Show Changes"), checked: !!t.diff });
+    else if (t.state && !t.entry) items.push({ ...cmd("git.toggleDiff", "Show Changes"), checked: !!t.diff });
     if (inEditor) items.push(cmd("git.nextChange"), cmd("git.previousChange"));
     items.push(cmd("git.fileHistory"));
   }
   items.push(
     "sep",
-    { label: `Open in ${editorName()}${inEditor ? ` at Line ${line}` : ""}`, shortcut: shortcut("file.openInEditor"), action: () => openInEditor() },
+    { label: `Open in ${editorName()}${inEditor ? ` at Line ${line}` : ""}`, shortcut: shortcut("file.openInEditor"), disabled: !!t.entry, action: () => openInEditor() },
     "sep",
     cmd("file.copyPath"),
     { label: `Copy Relative Path${inEditor ? ":Line" : ""}`, action: () => copyText(relPath(t.path) + (inEditor ? `:${line}` : ""), "relative path") },

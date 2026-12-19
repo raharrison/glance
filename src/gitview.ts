@@ -134,6 +134,7 @@ function renderHistory() {
   const note = (s: string) => historyEl.append(el("div", "empty-note", s));
   if (!t) return note("No file open");
   if (!inRepo()) return note(app.root ? "Not a git repository" : "No folder open");
+  if (t.entry) return note("A file inside an archive has no history of its own");
   const commits = historyOf(t.path).commits;
   if (!commits) return note("Loading…");
   if (!commits.length) return note("No commits with this file");

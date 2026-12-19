@@ -1,5 +1,5 @@
 // Sidebar: file tree, view switching, toolbar buttons and the resize handle.
-import { app } from "./state";
+import { app, diskPath } from "./state";
 import { view } from "./editor";
 import { FileTree } from "./tree";
 import { openFile } from "./tabs";
@@ -64,7 +64,7 @@ const iconBtn = (id: string, svg: string, fn: () => void) => {
 iconBtn("#btn-open", UI.folder, () => pickFolder());
 iconBtn("#btn-collapse", UI.collapse, () => tree.collapseAll());
 iconBtn("#btn-settings", UI.gear, () => runCommand("settings.open"));
-iconBtn("#btn-reveal", UI.reveal, () => { if (app.active) { tree.reveal(app.active.path); tree.focusTree(); } });
+iconBtn("#btn-reveal", UI.reveal, () => { if (app.active) { tree.reveal(diskPath(app.active)); tree.focusTree(); } });
 iconBtn("#btn-refresh", UI.refresh, () => refreshProject());
 iconBtn("#btn-git-refresh", UI.refresh, () => runCommand("git.refresh"));
 const ignBtn = iconBtn("#btn-ignored", UI.eyeOff, () => {

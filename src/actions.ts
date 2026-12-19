@@ -1,7 +1,7 @@
 // Every command of the app, with its keys. Menus and the palette look them up by id (commands.ts).
 import { openSearchPanel, gotoLine } from "@codemirror/search";
 import { command } from "./commands";
-import { app, gitCode, relPath } from "./state";
+import { app, diskPath, gitCode, onDisk, relPath } from "./state";
 import { isShown, view } from "./editor";
 import { closeTab, closeTabs, cycleTab, keepOpen, setPinned, showPage, unpinned } from "./tabs";
 import { bookmarks, clearAllBookmarks, clearFileBookmarks, fileHasBookmarks, gotoBookmark, revealBookmarks, toggleBookmark } from "./bookmarks";
@@ -67,7 +67,7 @@ command({ id: "nav.forward", category: "Go", title: "Forward", keys: ["Alt+Right
 
 command({ id: "folder.open", category: "File", title: "Open Folder…", keys: ["Ctrl+O"], run: () => pickFolder() });
 command({
-  id: "file.openInEditor", category: "File", title: "Open in External Editor", keys: ["Ctrl+E"], when: hasTab,
+  id: "file.openInEditor", category: "File", title: "Open in External Editor", keys: ["Ctrl+E"], when: () => !!app.active && !app.active.entry,
   run: () => openInEditor(),
 });
 command({
@@ -84,11 +84,11 @@ command({
 });
 command({
   id: "file.revealInTree", category: "File", title: "Reveal in Explorer View", keys: ["Alt+L"], when: hasTab,
-  run: () => revealInTree(app.active!.path),
+  run: () => revealInTree(diskPath(app.active!)),
 });
 command({
   id: "file.revealInExplorer", category: "File", title: "Reveal in File Explorer", when: hasTab,
-  run: () => revealInExplorer(app.active!.path),
+  run: () => revealInExplorer(diskPath(app.active!)),
 });
 command({ id: "folder.openTerminal", category: "File", title: "Open Folder in Terminal", when: hasRoot, run: () => openTerminal(app.root!) });
 
@@ -124,7 +124,7 @@ command({
 const hasBookmarks = () => bookmarks().length > 0;
 command({
   id: "bookmarks.toggle", category: "Bookmarks", title: "Toggle Bookmark", keys: ["Ctrl+F2"],
-  when: () => editorShown() && !app.active!.rev, run: () => toggleBookmark(),
+  when: () => editorShown() && onDisk(app.active!), run: () => toggleBookmark(),
 });
 command({ id: "bookmarks.next", category: "Bookmarks", title: "Next Bookmark", keys: ["F2"], when: hasBookmarks, run: () => gotoBookmark(1) });
 command({ id: "bookmarks.previous", category: "Bookmarks", title: "Previous Bookmark", keys: ["Shift+F2"], when: hasBookmarks, run: () => gotoBookmark(-1) });
@@ -164,7 +164,7 @@ command({ id: "view.toggleSidebar", category: "View", title: "Toggle Sidebar", k
 command({ id: "view.collapseFolders", category: "View", title: "Collapse All Folders", when: hasRoot, run: () => tree.collapseAll() });
 command({
   id: "view.toggleFollow", category: "View", title: "Toggle Follow File End (tail -f)",
-  when: () => !!app.active?.state && !app.active.rev, run: () => setFollow(app.active!, !app.active!.follow),
+  when: () => !!app.active?.state && onDisk(app.active), run: () => setFollow(app.active!, !app.active!.follow),
 });
 command({ id: "view.toggleWordWrap", category: "View", title: "Toggle Word Wrap", keys: ["Alt+Z"], run: () => toggleWrap() });
 const toggle = (k: "editor.lineNumbers" | "editor.indentGuides" | "editor.renderWhitespace") => () => setSetting(k, !setting(k));
@@ -188,7 +188,7 @@ command({ id: "view.zoomReset", category: "View", title: "Reset Zoom", keys: ["C
 
 // ------------------------------------------------------------------ git
 
-const workingText = () => !!app.active?.state && !app.active.rev;
+const workingText = () => !!app.active?.state && onDisk(app.active);
 command({ id: "view.git", category: "View", title: "Show Git", keys: ["Ctrl+Shift+G"], run: () => showSideView("git") });
 command({ id: "git.refresh", category: "Git", title: "Refresh Git Status", when: hasRoot, run: () => refreshGitView() });
 command({
@@ -197,7 +197,7 @@ command({
 });
 command({
   id: "git.openChanges", category: "Git", title: "Open Changes",
-  when: () => inRepo() && !!app.active && !app.active.rev && !!gitCode(app.gitFiles, app.active.path),
+  when: () => inRepo() && !!app.active && onDisk(app.active) && !!gitCode(app.gitFiles, app.active.path),
   run: () => openChange(app.active!.path, true),
 });
 command({ id: "git.nextChange", category: "Git", title: "Next Change", keys: ["Alt+F5"], when: editorShown, run: () => gotoChange(1) });

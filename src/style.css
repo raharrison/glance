@@ -733,6 +733,23 @@ kbd {
 .dt-sum { color: var(--fg-faint); }
 .dt-more { color: var(--accent); cursor: pointer; }
 
+/* contents of a zip archive */
+.archive { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ar-body { flex: 1; min-height: 0; overflow: auto; outline: none; border-top: 1px solid var(--border-soft); }
+.ar-spacer { position: relative; overflow: hidden; }
+.ar-win { will-change: transform; }
+.ar-row { display: flex; align-items: center; height: 22px; padding-right: 16px; white-space: nowrap; cursor: pointer; }
+.ar-row:hover { background: var(--bg-hover); }
+.ar-row.sel { background: var(--bg-sel); }
+.ar-body:focus .ar-row.sel { background: var(--bg-sel-strong); }
+.ar-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.ar-name .dt-twisty { margin-right: 0; }
+.ar-row.open .dt-twisty svg { transform: rotate(90deg); }
+.ar-label { overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+.ar-size, .ar-time { flex-shrink: 0; text-align: right; font-size: 12px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.ar-size { width: 90px; }
+.ar-time { width: 140px; }
+
 /* CSV / TSV table */
 .tb { font-size: 12.5px; }
 .tb-row { display: grid; grid-template-columns: var(--cols); height: 26px; }
@@ -791,8 +808,9 @@ kbd {
 }
 .markdown-body hr { height: 2px; border: 0; background: var(--border-soft); margin: 24px 0; }
 .markdown-body img { max-width: 100%; border-radius: 4px; }
-/* a remote image left out (markdown.remoteContent off): its alt text in a dashed box */
-.markdown-body img.remote-blocked {
+/* an image left out (a remote one with markdown.remoteContent off, or one inside an archive): its alt
+   text in a dashed box */
+.markdown-body img.image-blocked {
   display: inline-block; padding: 1px 6px; border: 1px dashed var(--border);
   color: var(--fg-faint); font-size: 0.85em; cursor: help;
 }
