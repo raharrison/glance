@@ -114,7 +114,7 @@ Started on its own, Glance reopens the last folder as you left it. Then:
 
 | File | How it shows |
 |---|---|
-| Code and text | CodeMirror with highlighting for every language it knows, folding, bracket matching, indent guides, sticky scroll (the enclosing functions and sections stay pinned at the top), minimap, optional whitespace and word wrap. UTF-8 and UTF-16 (with a byte order mark); lossy decoding is shown in the status bar |
+| Code and text | CodeMirror with highlighting for every language it knows, plus batch files, makefiles, .env and other config files, folding, bracket matching, indent guides, sticky scroll (the enclosing functions and sections stay pinned at the top), minimap, optional whitespace and word wrap. UTF-8 and UTF-16 (with a byte order mark); lossy decoding is shown in the status bar |
 | Markdown | Rendered preview with local images (remote images only with `markdown.remoteContent`), relative links, highlighted code blocks, Mermaid diagrams and KaTeX maths (both loaded only when a document uses them). Preview and source keep the same place when you switch (Ctrl+Shift+V); the outline follows the preview |
 | JSON, JSONC, YAML | Source, or a collapsible tree (arrow keys; Enter or double-click shows a node in the source; the bar copies a node's path) |
 | CSV, TSV | A table: click a header to sort, double-click a row to see it in the source; only the rows in view are drawn |
@@ -281,6 +281,7 @@ Frontend (`src`):
 - Viewers: `markdown.ts` (loaded with the first preview), `mdlinks.ts` (markdown links and positions),
   `rich.ts` (rendered view kinds), `datatree.ts` (JSON / YAML), `table.ts` (CSV), `imageview.ts`,
   `mediaview.ts`, `fontview.ts`, `hexview.ts`, `pager.ts` (large files), `follow.ts`.
+- Languages: `languages.ts` (which highlighter a file gets), `batch.ts` (the one for batch files).
 - Editor extensions: `find.ts` (find widget, jump and result highlights), `indentguides.ts`, `sticky.ts`,
   `gitgutter.ts`, `bookmarkgutter.ts`, `gitblame.ts`, `deflink.ts` (Ctrl+hover links), `lineoffset.ts`
   (line numbers of a page), `fastscroll.ts`.

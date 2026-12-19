@@ -2,8 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { EditorState, type Extension, type StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { LanguageDescription } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
+import { languageOfFile } from "./languages";
 import { getSearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/search";
 import { app, gitCode, relPath, type FileContent, type Loc, type Tab } from "./state";
 import { clearEditor, extensions, jumpTo, liveState, view } from "./editor";
@@ -73,7 +72,7 @@ async function loadTab(tab: Tab): Promise<boolean> {
   if (content?.kind === "text") {
     const text = content.content;
     const big = text.length > BIG_DOC;
-    const desc = LanguageDescription.matchFilename(languages, tab.name);
+    const desc = languageOfFile(tab.name);
     lang = desc?.name;
     let support: Extension | null = null;
     if (desc && !big) {
@@ -362,7 +361,7 @@ export function applyLoc(t: Tab, loc: Loc) {
 /** Start loading the highlighter for a file early (languages cache their loading), e.g. for the tab a
  *  restored session is about to show. */
 export function preloadLanguage(name: string) {
-  LanguageDescription.matchFilename(languages, name)?.load().catch(() => {});
+  languageOfFile(name)?.load().catch(() => {});
 }
 
 /** A tab that was restored (or reopened) but not read yet. */

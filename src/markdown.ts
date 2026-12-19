@@ -4,8 +4,7 @@ import { Marked } from "marked";
 import DOMPurify from "dompurify";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Text } from "@codemirror/state";
-import { LanguageDescription } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
+import { languageNamed } from "./languages";
 import { highlightCode } from "@lezer/highlight";
 import { codeHighlighter, isDarkTheme } from "./theme";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -94,7 +93,7 @@ const slug = (s: string) =>
   s.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 
 async function highlightBlock(code: HTMLElement, lang: string) {
-  const desc = LanguageDescription.matchLanguageName(languages, lang, true);
+  const desc = languageNamed(lang);
   if (!desc) return;
   let support;
   try { support = await desc.load(); } catch { return; }
