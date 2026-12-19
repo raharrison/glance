@@ -79,6 +79,8 @@ Vite `node.exe` for this project is left running (a leftover Vite blocks the nex
 
 - The version is in three places: `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
   Leave the identifier `local.glance.viewer` alone: the data folders are named after it.
+- Pushing a tag `v<version>` makes the GitHub release (`.github/workflows/release.yml`), with the Linux program
+  built with the version of the tag. The Windows installer is not built there yet: add it to the release by hand.
 - `npm run tauri build` makes the per-user NSIS installer in `src-tauri/target/release/bundle/nsis`. Its
   File Explorer menu entries come from `src-tauri/windows/hooks.nsh` (added on install, removed on uninstall).
 - App icons: `src-tauri/icons` is generated with `npx tauri icon <1024px png>` (keep only the files already

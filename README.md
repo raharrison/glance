@@ -50,6 +50,9 @@ The installer isn't code-signed yet, so Windows SmartScreen may say it "protecte
 info**, then **Run anyway**. Uninstall from Settings > Apps like any other app; your settings are kept
 unless you tick the box to remove them.
 
+Linux (64-bit, Ubuntu 24.04 or as recent). Download `glance-<version>-linux-x86_64.tar.gz` from the same page,
+unpack it and run `./glance`. It needs WebKitGTK 4.1 (`sudo apt install libwebkit2gtk-4.1-0`).
+
 ## Getting started
 
 Open a folder any of these ways:
@@ -240,7 +243,7 @@ keep all of them in another folder, e.g. for test runs.
 ## Building from source
 
 Needs Node.js, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (on Linux,
-WebKitGTK: see the packages in `.github/workflows/ci.yml`). The installer and the File Explorer menu are
+WebKitGTK: see the packages in `.github/workflows/build.yml`). The installer and the File Explorer menu are
 Windows-only; everything else works on Linux too.
 
     npm install
@@ -250,8 +253,10 @@ Windows-only; everything else works on Linux too.
     npm test                   # frontend tests (Vitest, jsdom)
     cd src-tauri && cargo test # backend tests (git tests need git installed)
 
-Every push runs the same checks on GitHub Actions (`.github/workflows/ci.yml`), on Linux:
-frontend type-check and build, frontend tests, clippy with warnings as errors, and the backend tests.
+Every push to `main` and every pull request runs the same checks on GitHub Actions
+(`.github/workflows/build.yml`), on Linux: frontend type-check and build, frontend tests, clippy with warnings
+as errors, and the backend tests. Pushing a tag such as `v0.2.0` runs them too, then makes the GitHub release of
+that version with the Linux program attached (`.github/workflows/release.yml`).
 
 The build leaves the installer in `src-tauri/target/release/bundle/nsis` and the bare exe in
 `src-tauri/target/release`. The installer's Explorer menu entries are added and removed by
