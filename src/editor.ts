@@ -62,7 +62,14 @@ const minimapExt = showMinimap.compute(["doc"], (state) => state.doc.length > BI
   displayText: "blocks",
   showOverlay: "always",
 });
+// the cursor of a read-only view: hidden (its layer not drawn), steady or blinking
+const cursorExts = {
+  hidden: [drawSelection({ cursorBlinkRate: 0 }), EditorView.theme({ ".cm-cursorLayer": { display: "none" } })],
+  steady: drawSelection({ cursorBlinkRate: 0 }),
+  blink: drawSelection(),
+};
 const buildPrefs = (): Extension => [
+  cursorExts[setting("editor.cursor")],
   EditorView.darkTheme.of(isDarkTheme()),
   wrapOn ? EditorView.lineWrapping : [],
   EditorState.tabSize.of(setting("editor.tabSize")),
@@ -75,7 +82,7 @@ const buildPrefs = (): Extension => [
 let prefs = buildPrefs();
 const prefKeys: SettingKey[] = [
   "editor.wordWrap", "editor.tabSize", "editor.lineNumbers", "editor.indentGuides", "editor.renderWhitespace",
-  "editor.stickyScroll", "editor.stickyScrollMaxLines", "editor.minimap",
+  "editor.stickyScroll", "editor.stickyScrollMaxLines", "editor.minimap", "editor.cursor",
 ];
 
 let onSelection = () => {};
@@ -94,7 +101,6 @@ const common: Extension[] = [
       return s;
     },
   }),
-  drawSelection(),
   EditorState.readOnly.of(true),
   bracketMatching(),
   highlightActiveLine(),

@@ -205,6 +205,7 @@ not write to it.
 | `editor.wordWrap` / `editor.lineNumbers` / `editor.indentGuides` / `editor.renderWhitespace` | off / on / on / off | |
 | `editor.stickyScroll` / `editor.stickyScrollMaxLines` | on / 5 | |
 | `editor.minimap` | on | |
+| `editor.cursor` | hidden | Text cursor: hidden, steady or blinking (it still moves with the arrow keys when hidden) |
 | `editor.fastScrollSensitivity` | 5 | Ctrl+wheel speed |
 | `tabs.preview` | on | Preview tabs |
 | `markdown.defaultView` / `tree.defaultView` / `table.defaultView` | preview / source / preview | How markdown, JSON / YAML and CSV files open |

@@ -125,6 +125,14 @@ export const schema = {
     title: "Minimap",
     description: "Show a small overview of the whole file at the right edge of the editor. Drag it to scroll.",
   }),
+  "editor.cursor": choice([
+    { value: "hidden", label: "Hidden" }, { value: "steady", label: "Steady" }, { value: "blink", label: "Blinking" },
+  ], "hidden", {
+    section: "Editor",
+    title: "Cursor",
+    description: "How the text cursor is drawn. Hidden by default, as files can't be edited; it still moves with "
+      + "the arrow keys and the active line shows where it is.",
+  }),
   "editor.fastScrollSensitivity": num(5, 2, 20, 1, {
     section: "Editor",
     title: "Fast scroll speed",
