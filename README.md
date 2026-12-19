@@ -143,7 +143,8 @@ whose end is in view stays at its end when it grows.
 - **Git view** (Ctrl+Shift+G): the changed files of the folder (click one to see its changes; a deleted file
   opens as it was in HEAD) and the commits of the active file, renames included (click one to open the file
   as it was in that commit, showing what the commit changed). Versions from git open as read-only tabs with
-  the short hash on the tab.
+  the short hash on the tab. It follows changes by itself; the refresh button asks git again if one was
+  missed (on a network drive, for example).
 - **Inline blame**: who last changed the cursor line, when, and the commit message, at the end of the line.
   Click it to open that commit's version. Setting `git.blame`.
 

@@ -95,6 +95,28 @@ describe("git", () => {
     expect(calls.some((c) => c.cmd === "git_diff" && c.args.path === P("src/main.ts"))).toBe(false);
     Object.assign(git, { branch: null, head: null, files: [] });
   });
+
+  test("the Git view's refresh button reads the status and history again", async () => {
+    await open(m, "a.txt", { pin: true });
+    m.sidebar.showSideView("git");
+    Object.assign(git, { branch: "main", head: "abc", files: [[P("a.txt"), "M"]] });
+    const button = document.querySelector<HTMLElement>("#btn-git-refresh")!;
+    const rows = () => document.querySelectorAll("#git-changes .g-row").length;
+    const logs = () => calls.filter((c) => c.cmd === "git_log" && c.args.path === P("a.txt")).length;
+    button.click();
+    await until(() => rows() === 1, "the changed file");
+    await settle();
+    // same HEAD: the history is still asked for again
+    const before = logs();
+    git.files.push([P("b.txt"), "M"]);
+    button.click();
+    await until(() => rows() === 2, "the second changed file");
+    expect(logs()).toBe(before + 1);
+    Object.assign(git, { branch: null, head: null, files: [] });
+    button.click();
+    await until(() => !m.app.gitBranch, "the status to clear");
+    m.sidebar.showSideView("files");
+  });
 });
 
 describe("bookmarks", () => {

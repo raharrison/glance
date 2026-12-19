@@ -66,6 +66,7 @@ iconBtn("#btn-collapse", UI.collapse, () => tree.collapseAll());
 iconBtn("#btn-settings", UI.gear, () => runCommand("settings.open"));
 iconBtn("#btn-reveal", UI.reveal, () => { if (app.active) { tree.reveal(app.active.path); tree.focusTree(); } });
 iconBtn("#btn-refresh", UI.refresh, () => refreshProject());
+iconBtn("#btn-git-refresh", UI.refresh, () => runCommand("git.refresh"));
 const ignBtn = iconBtn("#btn-ignored", UI.eyeOff, () => {
   tree.showIgnored = !tree.showIgnored;
   ignBtn.innerHTML = tree.showIgnored ? UI.eye : UI.eyeOff;

@@ -19,7 +19,7 @@ import { openSettings, openSettingsFile } from "./settingsview";
 import { basename, copyText, toast, nativePath } from "./util";
 import { startupTimings } from "./startup";
 import { gotoChange, inRepo, toggleDiff } from "./gitstatus";
-import { openChange } from "./gitview";
+import { openChange, refreshGitView } from "./gitview";
 import { openFile } from "./tabs";
 import { goToDefinition } from "./definition";
 import { setFollow } from "./follow";
@@ -188,6 +188,7 @@ command({ id: "view.zoomReset", category: "View", title: "Reset Zoom", keys: ["C
 
 const workingText = () => !!app.active?.state && !app.active.rev;
 command({ id: "view.git", category: "View", title: "Show Git", keys: ["Ctrl+Shift+G"], run: () => showSideView("git") });
+command({ id: "git.refresh", category: "Git", title: "Refresh Git Status", when: hasRoot, run: () => refreshGitView() });
 command({
   id: "git.toggleDiff", category: "Git", title: "Toggle Changes (Compare with HEAD)",
   when: () => inRepo() && workingText(), run: () => toggleDiff(app.active!),

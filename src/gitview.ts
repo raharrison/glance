@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { app, relPath } from "./state";
 import { fileTab, openFile, openRevision } from "./tabs";
-import { hasChanges, inRepo, setDiff } from "./gitstatus";
+import { hasChanges, inRepo, refreshGit, setDiff } from "./gitstatus";
 import { revealInTree } from "./sidebar";
 import { showMenu } from "./menu";
 import { fileIcon, folderIcon, iconImg } from "./icons";
@@ -108,6 +108,14 @@ function historyOf(path: string): History {
       renderHistory();
     });
   return h;
+}
+
+/** Ask git again for the status and the active file's history, for changes the file watcher missed
+ *  (a network drive, say) or a history that could not be read. */
+export function refreshGitView() {
+  hist = null;
+  renderGitView();
+  return refreshGit();
 }
 
 function historyMenu(path: string, c: Commit, x: number, y: number) {

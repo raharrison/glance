@@ -181,7 +181,7 @@ svg { display: block; }
   text-overflow: ellipsis;
 }
 .section-head .icon-btn { opacity: 0; transition: opacity 0.1s; }
-.section-head .icon-btn.on, #view-files:hover .section-head .icon-btn { opacity: 1; }
+.section-head .icon-btn.on, #view-files:hover .section-head .icon-btn, #view-git:hover .section-head .icon-btn { opacity: 1; }
 
 /* ---------------------------------------------------------------- tree */
 
