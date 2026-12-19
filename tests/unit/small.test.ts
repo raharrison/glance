@@ -26,7 +26,7 @@ test("richKind by extension", () => {
 });
 
 test("isLogFile", () => {
-  for (const n of ["app.log", "x.out", "x.err", "app.log.1", "APP.LOG"]) expect(isLogFile(n), n).toBe(true);
+  for (const n of ["app.log", "x.out", "x.err", "app.log.1", "app.log.2026-12-15", "app.log-20261215", "APP.LOG"]) expect(isLogFile(n), n).toBe(true);
   for (const n of ["log.txt", "catalog", "x.logs", "app.log.old"]) expect(isLogFile(n), n).toBe(false);
 });
 

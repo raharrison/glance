@@ -4,13 +4,14 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorView } from "@codemirror/view";
 import { app, inRoot, relPath, type Tab } from "./state";
-import { isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
+import { dispatchTab, isShown, jumpTo, setWrap, showState, view, wrapOn } from "./editor";
 import { isExternal, previewTopLine, resolvePath, scrollPreviewToLine, scrollToAnchor } from "./mdlinks";
 import { MODE_SETTING, PREVIEW_LABEL, renderRich } from "./rich";
 import { renderImage } from "./imageview";
 import { renderMedia } from "./mediaview";
 import { renderFont } from "./fontview";
 import { isLogFile, setFollow } from "./follow";
+import { hasLogView, updateLogView } from "./logview";
 import { renderHex } from "./hexview";
 import { activate, forceLoad, openFile, showPage } from "./tabs";
 import { lineOffsetOf, pageCount, pageLines } from "./pager";
@@ -138,6 +139,15 @@ export function setRichMode(t: Tab, mode: "preview" | "source", remember = true)
     }
     view.focus();
   } else richEl.focus();
+}
+
+/** Show a log with its levels and colours or as it is in the file; also how logs open from now on. */
+export function setLogMode(t: Tab, mode: "preview" | "source") {
+  if (!hasLogView(t) || t.log.mode === mode) return;
+  t.log.mode = mode;
+  setSetting("log.defaultView", mode);
+  dispatchTab(t, updateLogView(t.log));
+  renderCrumbs();
 }
 
 /** Leave the rendered view of the active tab for its source at `line`; Back returns to the rendered view.
@@ -342,15 +352,20 @@ export function renderCrumbs() {
   });
 
   crumbActions.replaceChildren();
-  if (t.rich && t.state) {
+  const toggle = (label: string, current: string, set: (mode: "preview" | "source") => void) => {
     const seg = el("div", "segmented");
     for (const mode of ["preview", "source"] as const) {
-      const b = el("button", t.rich.mode === mode ? "on" : "", mode === "preview" ? PREVIEW_LABEL[t.rich.kind] : "Source");
-      b.title = `Toggle preview / source (${shortcut("view.togglePreview")})`;
-      b.onclick = () => setRichMode(t, mode);
+      const b = el("button", current === mode ? "on" : "", mode === "preview" ? label : "Source");
+      b.title = `Toggle ${label.toLowerCase()} / source (${shortcut("view.togglePreview")})`;
+      b.onclick = () => set(mode);
       seg.append(b);
     }
     crumbActions.append(seg);
+  };
+  if (t.rich && t.state) {
+    toggle(PREVIEW_LABEL[t.rich.kind], t.rich.mode, (mode) => setRichMode(t, mode));
+  } else if (hasLogView(t)) {
+    toggle("Colours", t.log.mode, (mode) => setLogMode(t, mode));
   }
   if (t.page) crumbActions.append(pageNav(t));
   if (t.rev) {

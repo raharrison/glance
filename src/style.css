@@ -46,6 +46,23 @@
   --syn-comment: #7d8799;
   --syn-string: #98c379;
   --syn-invalid: #ffffff;
+  /* terminal colours in logs (ansi.ts): black and white moved towards the middle, to be readable */
+  --ansi-0: #5c6370;
+  --ansi-1: #e06c75;
+  --ansi-2: #98c379;
+  --ansi-3: #e5c07b;
+  --ansi-4: #61afef;
+  --ansi-5: #c678dd;
+  --ansi-6: #56b6c2;
+  --ansi-7: #c8ccd4;
+  --ansi-8: #7d8799;
+  --ansi-9: #ff7b86;
+  --ansi-10: #b1dd8f;
+  --ansi-11: #f5d595;
+  --ansi-12: #82c4ff;
+  --ansi-13: #dd9bf0;
+  --ansi-14: #78d3de;
+  --ansi-15: #ffffff;
   /* git */
   --git-M: #e2c08d;
   --git-A: #81b88b;
@@ -1285,6 +1302,22 @@ kbd {
   --syn-comment: #a0a1a7;
   --syn-string: #50a14f;
   --syn-invalid: #ca1243;
+  --ansi-0: #383a42;
+  --ansi-1: #d0372b;
+  --ansi-2: #3d8b3c;
+  --ansi-3: #986801;
+  --ansi-4: #3267d6;
+  --ansi-5: #a626a4;
+  --ansi-6: #0178a8;
+  --ansi-7: #696c77;
+  --ansi-8: #85878f;
+  --ansi-9: #e45649;
+  --ansi-10: #4b9a49;
+  --ansi-11: #b07a01;
+  --ansi-12: #4078f2;
+  --ansi-13: #b845b6;
+  --ansi-14: #0184bc;
+  --ansi-15: #4f525e;
   --git-M: #9a6700;
   --git-A: #1a7f37;
   --git-U: #1a7f37;
@@ -1380,6 +1413,17 @@ kbd {
 /* the sticky row number column stays opaque over scrolled cells */
 .tb-win .tb-row:hover .tb-num { background: linear-gradient(var(--bg-hover), var(--bg-hover)) var(--bg); }
 .tb-win .tb-row.sel .tb-num { background: linear-gradient(var(--bg-sel), var(--bg-sel)) var(--bg); }
+
+/* ================================================================ logs */
+
+.log-time { color: var(--fg-dim); }
+.log-error { color: var(--ansi-1); font-weight: bold; }
+.log-warn { color: var(--ansi-3); font-weight: bold; }
+.log-info { color: var(--ansi-4); }
+.log-debug { color: var(--fg-dim); }
+/* an image, not a colour: it goes over the backgrounds of the active line and a jump */
+.log-line-error { background-image: linear-gradient(color-mix(in srgb, var(--ansi-1) 13%, transparent) 0 0); }
+.log-line-warn { background-image: linear-gradient(color-mix(in srgb, var(--ansi-3) 9%, transparent) 0 0); }
 
 /* ================================================================ sticky scroll */
 

@@ -12,6 +12,8 @@ import { available, getCommand, runCommand, shortcut } from "./commands";
 import { inRepo } from "./gitstatus";
 import { bookmarks, toggleBookmark } from "./bookmarks";
 import { lineOffset } from "./lineoffset";
+import { stripAnsi } from "./ansi";
+import { hasLogView } from "./logview";
 import { basename, copyText, dirname, nativePath } from "./util";
 
 /** A menu item that runs command `id` as it is, with its title (or `label`) and key; disabled when it can't run. */
@@ -88,9 +90,11 @@ export function contentMenu(x: number, y: number) {
   const sel = inEditor
     ? view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)
     : window.getSelection()?.toString() ?? "";
+  // (as Ctrl+C does: hidden colour codes are not copied)
+  const copied = hasLogView(t) && t.log.mode === "preview" ? stripAnsi(sel) : sel;
   const line = inEditor ? cursorPos().line : 1;
   const items: MenuItem[] = [
-    { label: "Copy", shortcut: "Ctrl+C", disabled: !sel, action: () => copyText(sel, "selection") },
+    { label: "Copy", shortcut: "Ctrl+C", disabled: !sel, action: () => copyText(copied, "selection") },
     { label: "Find in Files", shortcut: shortcut("search.focus"), disabled: !sel || sel.includes("\n"), action: () => searchFor(sel) },
   ];
   if (inEditor) {

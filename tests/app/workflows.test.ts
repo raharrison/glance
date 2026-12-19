@@ -218,3 +218,60 @@ describe("commands", () => {
     press("Escape");
   });
 });
+
+describe("logs", () => {
+  const E = "\x1b";
+  const content = () => document.querySelector(".cm-content")!;
+
+  test("levels are marked and colour codes shown as colours, also in what is added to the file", async () => {
+    files.set(P("col.log"), `10:00:00 INFO up\n10:00:01 ${E}[31mERROR${E}[0m boom\n`);
+    const t = await open(m, "col.log");
+    expect(t.lang).toBe("Log");
+    expect(content().querySelector(".log-info")!.textContent).toBe("INFO");
+    expect(content().querySelectorAll(".log-line-error").length).toBe(1);
+    expect(content().querySelector<HTMLElement>("[style*='--ansi-1']")!.textContent).toBe("ERROR");
+    expect(content().textContent).not.toContain("[31m");
+    // the text itself is the file's
+    expect(doc()).toContain(`${E}[31m`);
+    files.set(P("col.log"), files.get(P("col.log")) + `10:00:02 ${E}[33mWARN${E}[0m hm\n`);
+    await emitEvent("fs-changed", { paths: [P("col.log")], structure: false, git: false, rescan: false });
+    await until(() => content().querySelector(".log-line-warn"), "the new line");
+    expect(content().textContent).not.toContain("[33m");
+  });
+
+  test("Ctrl+Shift+V shows the file as it is, which is remembered and survives a reload", async () => {
+    const path = P("raw.log");
+    files.set(path, `10:00:01 ${E}[31mERROR${E}[0m boom\n`);
+    const t = await open(m, "raw.log");
+    const on = () => document.querySelector("#crumb-actions .segmented .on")?.textContent;
+    expect(on()).toBe("Colours");
+    // (an earlier test leaves the settings filter focused, where this key pastes)
+    (document.activeElement as HTMLElement | null)?.blur();
+    press("Ctrl+Shift+V");
+    expect(on()).toBe("Source");
+    expect(content().textContent).toContain("[31mERROR");
+    expect(content().querySelector(".log-line-error")).toBeNull();
+    expect(m.settings.setting("log.defaultView")).toBe("source");
+    files.set(path, `${E}[31mrewritten${E}[0m\n`);
+    await emitEvent("fs-changed", { paths: [path], structure: false, git: false, rescan: false });
+    await until(() => doc().includes("rewritten"), "the new text");
+    expect(t.log!.mode).toBe("source");
+    expect(content().textContent).toContain("[31m");
+    document.querySelector<HTMLElement>("#crumb-actions .segmented button")!.click();
+    expect(content().textContent).not.toContain("[31m");
+    expect(m.settings.setting("log.defaultView")).toBe("preview");
+  });
+
+  test("a table with times is not taken for a log", async () => {
+    files.set(P("times.csv"), "2026-01-01 10:00:00,1\n2026-01-01 10:00:01,2\n2026-01-01 10:00:02,3\n");
+    const t = await open(m, "times.csv");
+    expect([t.lang, t.log, t.rich?.kind]).toEqual([undefined, undefined, "table"]);
+  });
+
+  test("plain text is not taken for a log", async () => {
+    const t = await open(m, "b.txt");
+    expect(t.lang).toBeUndefined();
+    expect(content().querySelector("[class*='log-']")).toBeNull();
+    expect(document.querySelector("#crumb-actions .segmented")).toBeNull();
+  });
+});

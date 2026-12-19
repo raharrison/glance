@@ -50,6 +50,14 @@ export type Tab = {
   lang?: string;
   /** Files with a rendered view (markdown, JSON / YAML tree, CSV table): which one shows */
   rich?: { kind: RichKind; mode: "preview" | "source"; scroll: number; memo?: RichMemo };
+  /** Plain text: shown with the levels and colours of a log, or as it is (logview.ts) */
+  log?: {
+    /** It is a log: times and levels are marked */
+    levels: boolean;
+    /** It has terminal colour codes */
+    codes: boolean;
+    mode: "preview" | "source";
+  };
   hunks?: Hunk[];
   /** The first load, while it is in flight */
   loading?: Promise<void>;

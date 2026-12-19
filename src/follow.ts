@@ -16,7 +16,7 @@ let timer = 0;
 let polling = false;
 
 /** Files that are usually followed: the Follow button shows for them in the bar above the editor. */
-export const isLogFile = (name: string) => /\.(log|out|err)$|\.log\.\d+$/i.test(name);
+export const isLogFile = (name: string) => /\.(log|out|err)$|\.log[.-]\d[\d.-]*$/i.test(name);
 
 export async function setFollow(t: Tab, on: boolean) {
   if (t.rev || !t.state || !!t.follow === on) return;

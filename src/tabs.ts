@@ -20,6 +20,8 @@ import { fileIcon, iconImg, UI } from "./icons";
 import { noteClosed, recordNav, scheduleSave, touchRecent } from "./session";
 import { renderBookmarks, syncTab } from "./bookmarks";
 import { onSetting, setting } from "./settings";
+import { logView, looksLikeLog } from "./logview";
+import { isLogFile } from "./follow";
 import { $, basename, dirname, el } from "./util";
 
 export type OpenOpts = {
@@ -68,6 +70,7 @@ async function loadTab(tab: Tab): Promise<boolean> {
   tab.pageWant = undefined;
   let state: EditorState | undefined;
   let lang: string | undefined;
+  let log: Tab["log"];
   let base: string | null = null;
   if (content?.kind === "text") {
     const text = content.content;
@@ -77,6 +80,13 @@ async function loadTab(tab: Tab): Promise<boolean> {
     let support: Extension | null = null;
     if (desc && !big) {
       try { support = await desc.load(); } catch { /* plain text */ }
+    }
+    // (a table with a column of times or levels is not a log)
+    if (!desc && !richKind(tab.name)) {
+      const levels = isLogFile(tab.name) || looksLikeLog(text);
+      log = { levels, codes: text.includes("\x1b"), mode: tab.log?.mode ?? setting("log.defaultView") };
+      support = logView(log);
+      if (levels) lang = "Log";
     }
     base = await baseP;
     if (big && tab.diff) tab.diff = false; // too large to compare
@@ -92,7 +102,7 @@ async function loadTab(tab: Tab): Promise<boolean> {
   // the views still show the previous version: make them pick up the new one
   if (app.shownTab === tab) app.shownTab = null;
   if (app.shownRich === tab) app.shownRich = null;
-  Object.assign(tab, { content, error, state, lang, topPos: undefined, hunks: undefined, page: paging });
+  Object.assign(tab, { content, error, state, lang, log, topPos: undefined, hunks: undefined, page: paging });
   tab.version++;
   const kind = state && !tab.rich ? richKind(tab.name) : null;
   if (kind) {
@@ -235,6 +245,7 @@ async function tryAppend(t: Tab, atEnd: boolean): Promise<boolean | null> {
   // crossing the size that turns highlighting off: read again, to get the plain setup
   if (len <= BIG_DOC && len + insert.length > BIG_DOC) return null;
   c.size = old + n;
+  if (t.log && text.includes("\x1b")) t.log.codes = true;
   const end = len + insert.length;
   const spec = { changes: { from: len, insert }, selection: t.follow ? { anchor: end } : undefined };
   if (app.shownTab === t) {

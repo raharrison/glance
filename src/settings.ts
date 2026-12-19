@@ -165,6 +165,12 @@ export const schema = {
     title: "Open CSV and TSV files in",
     description: "How CSV and TSV files open: a table or the source. Switching a file with Ctrl+Shift+V also changes this.",
   }),
+  "log.defaultView": choice([{ value: "preview", label: "Colours" }, { value: "source", label: "Source" }], "preview", {
+    section: "Viewers",
+    title: "Open logs in",
+    description: "How logs, and plain text with terminal colour codes, open: with levels and colours shown, or as they "
+      + "are in the file. Switching a file with Ctrl+Shift+V also changes this.",
+  }),
   "search.contextLines": num(2, 1, 5, 1, {
     section: "Search",
     title: "Context lines",

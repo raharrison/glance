@@ -128,6 +128,11 @@ Started on its own, Glance reopens the last folder as you left it. Then:
 Images, PDFs, audio and video are read straight from disk, and only from inside the open folder: a file
 outside it (opened from a link, say) shows a note instead, and a markdown preview leaves such images out.
 
+**Logs** (.log, .out, .err, rotated ones such as app.log.1, and text files that read like one): times are
+dimmed, levels coloured, and lines with an error or a warning tinted. Terminal colour codes in any plain text
+show as their colours instead of as codes; copying leaves the codes out. Ctrl+Shift+V (or Source in the bar above
+the editor) shows the file as it is.
+
 **Follow mode** (tail -f): keeps the end of a growing file in view, checking it every second, so it also
 works in ignored folders. Turn it on from the command palette or the Follow button on .log files. Any file
 whose end is in view stays at its end when it grows.
@@ -174,7 +179,7 @@ the folder simply shows no git information (`safe.directory` in your own git con
 | F2 / Shift+F2 | Next / previous bookmark |
 | Alt+F5 / Shift+Alt+F5 | Next / previous change against HEAD |
 | Alt+PageUp / Alt+PageDown | Previous / next page of a large file |
-| Ctrl+Shift+V | Rendered view / source (markdown, JSON / YAML tree, CSV table) |
+| Ctrl+Shift+V | Rendered view / source (markdown, JSON / YAML tree, CSV table, log colours) |
 | Ctrl+Shift+E | File tree |
 | Ctrl+Shift+G | Git view |
 | Ctrl+B | Toggle sidebar |
@@ -209,7 +214,7 @@ not write to it.
 | `editor.cursor` | hidden | Text cursor: hidden, steady or blinking (it still moves with the arrow keys when hidden) |
 | `editor.fastScrollSensitivity` | 5 | Ctrl+wheel speed |
 | `tabs.preview` | on | Preview tabs |
-| `markdown.defaultView` / `tree.defaultView` / `table.defaultView` | preview / source / preview | How markdown, JSON / YAML and CSV files open |
+| `markdown.defaultView` / `tree.defaultView` / `table.defaultView` / `log.defaultView` | preview / source / preview / preview | How markdown, JSON / YAML, CSV files and logs open |
 | `markdown.remoteContent` | off | Load images, audio and video that markdown previews link from the internet |
 | `search.contextLines` | 2 | Lines around each search result |
 | `git.blame` | on | Inline blame |
@@ -284,6 +289,7 @@ Frontend (`src`):
   `rich.ts` (rendered view kinds), `datatree.ts` (JSON / YAML), `table.ts` (CSV), `imageview.ts`,
   `mediaview.ts`, `fontview.ts`, `hexview.ts`, `pager.ts` (large files), `follow.ts`.
 - Languages: `languages.ts` (which highlighter a file gets), `batch.ts` (the one for batch files).
+- Logs: `logview.ts` (levels and colours in the editor), `ansi.ts` (terminal colour codes).
 - Editor extensions: `find.ts` (find widget, jump and result highlights), `indentguides.ts`, `sticky.ts`,
   `gitgutter.ts`, `bookmarkgutter.ts`, `gitblame.ts`, `deflink.ts` (Ctrl+hover links), `lineoffset.ts`
   (line numbers of a page), `fastscroll.ts`.

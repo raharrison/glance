@@ -5,7 +5,7 @@ import { app, gitCode, relPath } from "./state";
 import { isShown, view } from "./editor";
 import { closeTab, closeTabs, cycleTab, keepOpen, setPinned, showPage, unpinned } from "./tabs";
 import { bookmarks, clearAllBookmarks, clearFileBookmarks, fileHasBookmarks, gotoBookmark, revealBookmarks, toggleBookmark } from "./bookmarks";
-import { setRichMode, toggleWrap } from "./views";
+import { setLogMode, setRichMode, toggleWrap } from "./views";
 import { revealInTree, showSideView, toggleSidebar, tree } from "./sidebar";
 import { focusSearch, nextResult } from "./search";
 import { openLinePrompt, openPalette } from "./palette";
@@ -23,6 +23,7 @@ import { openChange, refreshGitView } from "./gitview";
 import { openFile } from "./tabs";
 import { goToDefinition } from "./definition";
 import { setFollow } from "./follow";
+import { hasLogView } from "./logview";
 
 const hasTab = () => !!app.active;
 const hasRoot = () => !!app.root;
@@ -172,10 +173,11 @@ command({ id: "view.toggleIndentGuides", category: "View", title: "Toggle Indent
 command({ id: "view.toggleWhitespace", category: "View", title: "Toggle Whitespace", run: toggle("editor.renderWhitespace") });
 command({
   id: "view.togglePreview", category: "View", title: "Toggle Preview / Source", keys: ["Ctrl+Shift+V"],
-  when: () => !!app.active?.rich,
+  when: () => !!app.active?.rich || hasLogView(app.active),
   run: () => {
     if (inTextBox()) return false; // paste as plain text
     const t = app.active!;
+    if (!t.rich) return setLogMode(t, t.log!.mode === "preview" ? "source" : "preview");
     setRichMode(t, t.rich!.mode === "preview" ? "source" : "preview");
   },
 });
