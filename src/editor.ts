@@ -16,7 +16,7 @@ import { indentGuides } from "./indentguides";
 import { defLinks } from "./deflink";
 import { stickyScroll } from "./sticky";
 import { showMinimap } from "@replit/codemirror-minimap";
-import { codeHighlighter, isDarkTheme } from "./theme";
+import { codeHighlighter, isDarkTheme, onThemeChange } from "./theme";
 import { app, type Tab } from "./state";
 import { onSetting, setSetting, setting, type SettingKey } from "./settings";
 import { $, el } from "./util";
@@ -74,7 +74,7 @@ const buildPrefs = (): Extension => [
 ];
 let prefs = buildPrefs();
 const prefKeys: SettingKey[] = [
-  "ui.theme", "editor.wordWrap", "editor.tabSize", "editor.lineNumbers", "editor.indentGuides", "editor.renderWhitespace",
+  "editor.wordWrap", "editor.tabSize", "editor.lineNumbers", "editor.indentGuides", "editor.renderWhitespace",
   "editor.stickyScroll", "editor.stickyScrollMaxLines", "editor.minimap",
 ];
 
@@ -151,12 +151,13 @@ export function clearEditor() {
 export const setWrap = (on: boolean) => setSetting("editor.wordWrap", on);
 
 onSetting("editor.wordWrap", (on) => { wrapOn = on; });
-for (const k of prefKeys) {
-  onSetting(k, () => {
-    prefs = buildPrefs();
-    view.dispatch({ effects: prefsComp.reconfigure(prefs) });
-  });
+function rebuildPrefs() {
+  prefs = buildPrefs();
+  view.dispatch({ effects: prefsComp.reconfigure(prefs) });
 }
+for (const k of prefKeys) onSetting(k, rebuildPrefs);
+// light / dark can change without the setting changing (theme "system")
+onThemeChange(rebuildPrefs);
 
 // ------------------------------------------------------------------ fonts
 

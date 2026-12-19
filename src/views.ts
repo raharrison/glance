@@ -19,6 +19,7 @@ import { editors, openInEditor, preferredEditor, setPreferredEditor } from "./ed
 import { openRecentRoot, pickFolder } from "./project";
 import { recentRoots, recordNav, removeRecentRoot } from "./session";
 import { onSetting, setSetting } from "./settings";
+import { onThemeChange } from "./theme";
 import { keyParts, shortcut } from "./commands";
 import { pathKey } from "./store";
 import { showMenu } from "./menu";
@@ -311,7 +312,7 @@ function rerenderMarkdown(only: () => boolean = () => true) {
   renderMain();
 }
 // diagrams are drawn in the theme's colours: draw them again in the new ones
-onSetting("ui.theme", () => rerenderMarkdown(() => !!richEl.querySelector(".mermaid-diagram")));
+onThemeChange(() => rerenderMarkdown(() => !!richEl.querySelector(".mermaid-diagram")));
 onSetting("markdown.remoteContent", () => rerenderMarkdown());
 
 // ------------------------------------------------------------------ breadcrumbs + view actions

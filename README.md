@@ -196,7 +196,7 @@ not write to it.
 
 | Setting | Default | |
 |---|---|---|
-| `ui.theme` | `one-dark` | Colour theme: One Dark, One Light, Dimmed, Midnight |
+| `ui.theme` | `one-dark` | Colour theme: System (One Light or One Dark, following Windows' light / dark mode), One Dark, One Light, Dimmed, Midnight |
 | `ui.fontFamily` | Segoe UI | Font outside the editor |
 | `window.customTitleBar` | on | Title bar in the theme's colours; off for the Windows one |
 | `window.zoom` | 1 | Zoom of the whole window |

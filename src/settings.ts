@@ -32,8 +32,12 @@ const str = (d: string, m: Meta): Def<string> =>
 const choice = <T extends string>(choices: readonly { value: T; label: string }[], d: NoInfer<T>, m: Meta): Def<T> =>
   ({ ...m, kind: "choice", choices, default: d, valid: (v): v is T => choices.some((c) => c.value === v) });
 
-/** Colour themes; their colours are in style.css (`:root[data-theme="..."]`), see theme.ts. */
+/**
+ * Colour themes; their colours are in style.css (`:root[data-theme="..."]`), see theme.ts.
+ * "system" has no colours of its own: it shows One Light or One Dark, following Windows' light / dark mode.
+ */
 export const THEMES = [
+  { value: "system", label: "System (One Light / One Dark)", dark: null },
   { value: "one-dark", label: "One Dark", dark: true },
   { value: "one-light", label: "One Light", dark: false },
   { value: "dimmed", label: "Dimmed", dark: true },
@@ -45,7 +49,8 @@ export const schema = {
   "ui.theme": choice(THEMES, "one-dark", {
     section: "Appearance",
     title: "Colour theme",
-    description: "Colours of the whole window, editor and markdown preview included.",
+    description: "Colours of the whole window, editor and markdown preview included. "
+      + "System: One Light or One Dark, following the light / dark mode of Windows.",
   }),
   "ui.fontFamily": str("", {
     section: "Appearance",

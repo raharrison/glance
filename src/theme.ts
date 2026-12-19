@@ -25,12 +25,35 @@ export const codeHighlighter = tagHighlighter([
   { tag: t.invalid, class: "hl-invalid" },
 ]);
 
-export const isDarkTheme = () => THEMES.find((x) => x.value === setting("ui.theme"))?.dark ?? true;
+// whether the system is in dark mode (while the window theme is left to the system, see applyTheme)
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
+/** The theme on screen: the chosen one, or for "system" One Light or One Dark following the system. */
+export function shownTheme() {
+  const t = setting("ui.theme");
+  return t === "system" ? (systemDark.matches ? "one-dark" : "one-light") : t;
+}
+
+export const isDarkTheme = () => THEMES.find((x) => x.value === shownTheme())?.dark ?? true;
+
+const listeners = new Set<() => void>();
+/** Calls `fn` whenever the theme on screen changes, by the setting or by the system's light / dark mode. */
+export function onThemeChange(fn: () => void) { listeners.add(fn); }
+
+let shown = "";
 function applyTheme() {
-  document.documentElement.dataset.theme = setting("ui.theme");
-  // the native title bar follows light / dark
-  getCurrentWindow().setTheme(isDarkTheme() ? "dark" : "light").catch(() => {});
+  // The native title bar follows light / dark. Setting it also sets the webview's prefers-color-scheme,
+  // so for "system" it is left to the system (null), or systemDark would report the forced theme.
+  const system = setting("ui.theme") === "system";
+  getCurrentWindow().setTheme(system ? null : isDarkTheme() ? "dark" : "light").catch(() => {});
+  const th = shownTheme();
+  document.documentElement.dataset.theme = th;
+  if (th === shown) return;
+  const first = !shown;
+  shown = th;
+  if (!first) for (const fn of listeners) fn();
 }
 applyTheme();
 onSetting("ui.theme", applyTheme);
+// on leaving a forced theme, and whenever the system switches mode
+systemDark.addEventListener("change", applyTheme);
