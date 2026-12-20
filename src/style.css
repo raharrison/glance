@@ -20,6 +20,10 @@
   --fg-dim: #7d8590;
   --fg-faint: #5c6370;
   --fg-bright: #e6e9ef;
+  /* the green of the app icon, for the welcome screen only: green elsewhere is a git status */
+  --brand: #10a874;
+  --brand-strong: #047857;
+  --brand-strong-hover: #05855f;
   --accent: #61afef;
   --accent-strong: #3d8fd6;
   --accent-strong-hover: #4b9de4;
@@ -680,7 +684,9 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
   gap: 18px;
   color: var(--fg-dim);
 }
-#welcome .logo { color: var(--bg-raised); }
+#welcome .logo { color: var(--brand); }
+#welcome .btn.primary { background: var(--brand-strong); }
+#welcome .btn.primary:hover { background: var(--brand-strong-hover); }
 #welcome .hint { font-size: 12px; }
 .shortcuts { border-spacing: 0 8px; font-size: 13px; }
 .shortcuts td:first-child { text-align: right; padding-right: 16px; color: var(--fg-dim); }

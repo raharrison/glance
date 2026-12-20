@@ -265,7 +265,7 @@ function renderAlt(t: Tab) {
 function renderWelcome() {
   welcomeEl.replaceChildren();
   const logo = el("div", "logo");
-  // the app icon's mark (src-tauri/icons): three fanned pages, a faint watermark
+  // the app icon's mark (src-tauri/icons), in its green
   logo.innerHTML = `<svg viewBox="28 28 200 200" width="88" height="88"><path d="M92 80L44 128L92 176M164 80L212 128L164 176" fill="none" stroke="currentColor" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/><circle cx="128" cy="128" r="24" fill="currentColor"/></svg>`;
   welcomeEl.append(logo);
   if (!app.root) {
